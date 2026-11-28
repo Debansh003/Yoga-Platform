@@ -55,9 +55,9 @@ app.get('/api/health', async (_req, res) => {
 })
 
 app.use('/api', publicRoutes)
-app.use('/api', studentRoutes)
-app.use('/api/instructor', instructorRoutes)
 app.use('/api/admin', adminRoutes)
+app.use('/api/instructor', instructorRoutes)
+app.use('/api', studentRoutes)
 
 app.use(notFoundHandler)
 app.use(errorHandler)
