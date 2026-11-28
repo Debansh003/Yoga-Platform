@@ -35,5 +35,6 @@ lerna-debug.log*
 # Local notes and deployment documentation
 notes.txt
 AWS_DEPLOYMENT_GUIDE.md
+render .env
 
 
