@@ -1,0 +1,64 @@
+import { Router } from 'express'
+import { authenticateSupabaseUser } from '../middleware/auth.js'
+import { getMe, updateMe } from '../controllers/meController.js'
+import { getAttendanceHeatmap } from '../controllers/attendanceHeatmapController.js'
+import { getMyBadges } from '../controllers/badgesController.js'
+import { getMyBookings } from '../controllers/bookingController.js'
+import { getMyMilestones } from '../controllers/milestonesController.js'
+import { getMyStats } from '../controllers/statsController.js'
+import { getMySubscription } from '../controllers/subscriptionController.js'
+import { getMyNotifications, markAllNotificationsRead, markNotificationRead } from '../controllers/notificationsController.js'
+import { getMyPayments } from '../controllers/paymentsController.js'
+import { cancelBooking } from '../controllers/bookingCancelController.js'
+import { bookSession } from '../controllers/sessionBookingController.js'
+import { createCheckout, verifyCheckoutPayment, markCheckoutFailed } from '../controllers/checkoutController.js'
+import { validateCouponCode } from '../controllers/couponsController.js'
+import { getJournalEntries, createJournalEntry, deleteJournalEntry } from '../controllers/journalController.js'
+import { getChatHistory, sendChatMessage, clearChatHistory } from '../controllers/assistantChatController.js'
+import { requireRole } from '../middleware/requireRole.js'
+import {
+  getMyInstructorApplication,
+  submitInstructorApplication,
+  updateRejectedInstructorApplication,
+} from '../controllers/instructorApplicationController.js'
+
+const router = Router()
+
+// Role-neutral identity endpoints must be registered without the STUDENT guard.
+router.get('/me', authenticateSupabaseUser, getMe)
+router.get('/me/dashboard', authenticateSupabaseUser, getMe)
+
+router.use(authenticateSupabaseUser, requireRole('STUDENT'))
+router.get('/instructor-applications/me', getMyInstructorApplication)
+router.post('/instructor-applications', submitInstructorApplication)
+router.patch('/instructor-applications/me', updateRejectedInstructorApplication)
+
+router.patch('/me', updateMe)
+router.get('/me/attendance/heatmap', getAttendanceHeatmap)
+router.get('/me/badges', getMyBadges)
+router.get('/me/bookings', getMyBookings)
+router.get('/me/milestones', getMyMilestones)
+router.get('/me/stats', getMyStats)
+router.get('/me/subscription', getMySubscription)
+
+router.get('/notifications', getMyNotifications)
+router.post('/notifications/read-all', markAllNotificationsRead)
+router.patch('/notifications/:id/read', markNotificationRead)
+router.get('/payments', getMyPayments)
+
+router.post('/sessions/:id/book', bookSession)
+router.delete('/bookings/:id', cancelBooking)
+
+router.post('/checkout', createCheckout)
+router.post('/checkout/verify', verifyCheckoutPayment)
+router.post('/checkout/fail', markCheckoutFailed)
+router.post('/coupons/validate', validateCouponCode)
+
+router.get('/journal', getJournalEntries)
+router.post('/journal', createJournalEntry)
+router.delete('/journal/:id', deleteJournalEntry)
+router.get('/assistant/chat', getChatHistory)
+router.post('/assistant/chat', sendChatMessage)
+router.delete('/assistant/chat', clearChatHistory)
+
+export default router

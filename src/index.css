@@ -1,0 +1,193 @@
+
+@import url('https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&display=swap');
+
+@import "tailwindcss";
+
+/* =================================
+   ZENFLOW DESIGN SYSTEM
+================================= */
+
+:root {
+  /* Backgrounds */
+  --bg-canvas: #FAF6ED;
+  --bg-surface: #FFFFFF;
+  --bg-elevated: #FAF6EE;
+
+  /* Borders */
+  --border-subtle: #D1DBCF;
+  --border-hairline: #E4DFD3;
+
+  /* Typography */
+  --text-primary: #29352F;
+  --text-muted: #6C7B72;
+  --text-subtle: #8A978F;
+
+  /* Primary brand */
+  --primary-sage: #47664A;
+  --primary-hover: #3B563E;
+  --on-primary: #FFFFFF;
+
+  /* Sage accents */
+  --sage-tint: #E1EDDD;
+  --sage-tint-icon: #35523E;
+
+  /* Status colours */
+  --accent-amber: #D4973B;
+  --accent-amber-tint: #FDF4E5;
+
+  --info-teal: #459A94;
+  --info-teal-tint: #E8F5F4;
+
+  --negative-rose: #C75C5C;
+  --negative-rose-tint: #FBEBEB;
+
+  /* Chart colours */
+  --chart-sage: #47664A;
+  --chart-amber: #D4973B;
+  --chart-teal: #459A94;
+  --chart-lavender: #7F71B8;
+  --chart-rose: #C75C5C;
+
+  /* Typography */
+  --font-heading: 'Outfit', sans-serif;
+  --font-body: 'Figtree', sans-serif;
+
+  /* Border radius */
+  --radius-card: 22px;
+  --radius-control: 14px;
+  --radius-pill: 9999px;
+}
+
+/* =================================
+   DARK THEME
+================================= */
+
+.dark {
+  --bg-canvas: #0E1512;
+  --bg-surface: #151F1A;
+  --bg-elevated: #1B2822;
+
+  --border-subtle: #263530;
+  --border-hairline: #263530;
+
+  --text-primary: #E8EFE9;
+  --text-muted: #93A59A;
+  --text-subtle: #76887D;
+
+  --primary-sage: #8DB596;
+  --primary-hover: #A3C7AC;
+  --on-primary: #0E1512;
+
+  --sage-tint: #1C2E24;
+  --sage-tint-icon: #8DB596;
+
+  --accent-amber: #E6B566;
+  --accent-amber-tint: #2A2113;
+
+  --info-teal: #6FB7B0;
+  --info-teal-tint: #142826;
+
+  --negative-rose: #D98E8E;
+  --negative-rose-tint: #2E1818;
+
+  --chart-sage: #8DB596;
+  --chart-amber: #E6B566;
+  --chart-teal: #6FB7B0;
+  --chart-lavender: #A99BD6;
+  --chart-rose: #D98E8E;
+}
+
+/* =================================
+   TAILWIND THEME MAPPING
+================================= */
+
+@theme inline {
+  --font-sans: var(--font-body);
+  --font-heading: var(--font-heading);
+
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-elevated: var(--bg-elevated);
+
+  --color-border-subtle: var(--border-subtle);
+  --color-border-hairline: var(--border-hairline);
+
+  --color-text-main: var(--text-primary);
+  --color-text-muted: var(--text-muted);
+  --color-text-subtle: var(--text-subtle);
+
+  --color-primary-sage: var(--primary-sage);
+  --color-primary-hover: var(--primary-hover);
+  --color-on-primary: var(--on-primary);
+
+  --color-sage-tint: var(--sage-tint);
+  --color-sage-tint-icon: var(--sage-tint-icon);
+
+  --color-accent-amber: var(--accent-amber);
+  --color-accent-amber-tint: var(--accent-amber-tint);
+
+  --color-info-teal: var(--info-teal);
+  --color-info-teal-tint: var(--info-teal-tint);
+
+  --color-negative-rose: var(--negative-rose);
+  --color-negative-rose-tint: var(--negative-rose-tint);
+
+  --color-chart-sage: var(--chart-sage);
+  --color-chart-amber: var(--chart-amber);
+  --color-chart-teal: var(--chart-teal);
+  --color-chart-lavender: var(--chart-lavender);
+  --color-chart-rose: var(--chart-rose);
+}
+
+/* =================================
+   GLOBAL ELEMENTS
+================================= */
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+  font-family: var(--font-body);
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  transition:
+    background-color 200ms ease,
+    color 200ms ease;
+}
+
+h1, h2, h3, h4, h5, h6,
+.font-heading {
+  font-family: var(--font-heading);
+}
+
+button, input, textarea, select {
+  font: inherit;
+}
+
+/* Hide scrollbars without disabling scrolling */
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Accessibility */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

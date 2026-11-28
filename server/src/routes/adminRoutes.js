@@ -1,0 +1,74 @@
+import { Router } from 'express'
+import { authenticateSupabaseUser } from '../middleware/auth.js'
+import { requireRole } from '../middleware/requireRole.js'
+import { verifyAdmin } from '../controllers/adminVerifyController.js'
+import { bootstrapFirstAdmin } from '../controllers/adminSetupController.js'
+import { getAdminCoupons, createAdminCoupon, updateAdminCoupon } from '../controllers/adminCouponsController.js'
+import { getAdminWebhookHealth } from '../controllers/adminWebhookHealthController.js'
+import { replayAdminWebhook } from '../controllers/adminWebhookReplayController.js'
+import { getAdminMetricsOverview } from '../controllers/adminMetricsOverviewController.js'
+import { refundAdminPayment } from '../controllers/adminPaymentRefundController.js'
+import { getAdminPayments } from '../controllers/adminPaymentsController.js'
+import { reconcileAdminPayments } from '../controllers/adminPaymentsReconcileController.js'
+import { getAdminPlans, createAdminPlan, updateAdminPlan } from '../controllers/adminPlansController.js'
+import { adjustUserCredits } from '../controllers/adminUserCreditsController.js'
+import { updateAdminUserRole } from '../controllers/adminUserRoleController.js'
+import { getAdminUsers, getAdminUser, updateAdminUserStatus } from '../controllers/adminUsersController.js'
+import { getAdminAuditLogs } from '../controllers/adminAuditController.js'
+import { getAdminClasses, createAdminClass, updateAdminClassStatus } from '../controllers/adminClassesController.js'
+import {
+  listInstructorApplications,
+  getInstructorApplication,
+  approveInstructorApplication,
+  rejectInstructorApplication,
+  suspendInstructor,
+  reinstateInstructor,
+} from '../controllers/adminInstructorApplicationsController.js'
+
+const router = Router()
+
+// Identity verification and one-time first-admin bootstrap are authenticated,
+// but cannot require ADMIN because they are used before an admin exists.
+router.post('/verify', authenticateSupabaseUser, verifyAdmin)
+router.post('/setup', authenticateSupabaseUser, bootstrapFirstAdmin)
+
+router.use(authenticateSupabaseUser, requireRole('ADMIN'))
+router.get('/me', (req, res) => {
+  return res.status(200).json({
+    admin: {
+      id: req.dbUser.id,
+      name: req.dbUser.name,
+      email: req.dbUser.email,
+      role: req.dbUser.role,
+    },
+  })
+})
+router.get('/coupons', getAdminCoupons)
+router.post('/coupons', createAdminCoupon)
+router.patch('/coupons/:id', updateAdminCoupon)
+router.get('/health/webhooks', getAdminWebhookHealth)
+router.post('/health/webhooks/:id/replay', replayAdminWebhook)
+router.get('/metrics/overview', getAdminMetricsOverview)
+router.post('/payments/:id/refund', refundAdminPayment)
+router.post('/payments/reconcile', reconcileAdminPayments)
+router.get('/payments', getAdminPayments)
+router.get('/plans', getAdminPlans)
+router.post('/plans', createAdminPlan)
+router.patch('/plans/:id', updateAdminPlan)
+router.post('/users/:id/credits', adjustUserCredits)
+router.post('/users/role', updateAdminUserRole)
+router.get('/users', getAdminUsers)
+router.get('/users/:id', getAdminUser)
+router.patch('/users/:id/status', updateAdminUserStatus)
+router.get('/audit', getAdminAuditLogs)
+router.get('/classes', getAdminClasses)
+router.post('/classes', createAdminClass)
+router.patch('/classes/:id/status', updateAdminClassStatus)
+router.get('/instructor-applications', listInstructorApplications)
+router.get('/instructor-applications/:id', getInstructorApplication)
+router.post('/instructor-applications/:id/approve', approveInstructorApplication)
+router.post('/instructor-applications/:id/reject', rejectInstructorApplication)
+router.post('/instructors/:id/suspend', suspendInstructor)
+router.post('/instructors/:id/reinstate', reinstateInstructor)
+
+export default router

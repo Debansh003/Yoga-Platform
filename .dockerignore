@@ -1,0 +1,17 @@
+.git
+.gitignore
+.vscode
+.idea
+node_modules
+**/node_modules
+dist
+dist-ssr
+coverage
+.vite
+.cache
+.env*
+*.zip
+*.log
+*.local
+logs
+notes.txt

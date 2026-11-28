@@ -1,0 +1,17 @@
+import { Router } from 'express'
+import { getPlans } from '../controllers/plansController.js'
+import { getPoses } from '../controllers/posesController.js'
+import { getSessions } from '../controllers/sessionsController.js'
+import { searchAll } from '../controllers/searchController.js'
+import { optionalSupabaseUser } from '../middleware/auth.js'
+import { authenticateSupabaseUser } from '../middleware/auth.js'
+import { getSessionDetail } from '../controllers/sessionsController.js'
+
+const router = Router()
+router.get('/plans', getPlans)
+router.get('/poses', getPoses)
+router.get('/sessions', optionalSupabaseUser, getSessions)
+router.get('/sessions/:id', authenticateSupabaseUser, getSessionDetail)
+router.get('/search', searchAll)
+
+export default router

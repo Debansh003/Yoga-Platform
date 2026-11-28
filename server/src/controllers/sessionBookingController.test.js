@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { bookSession } from './sessionBookingController.js'
+
+function createConcurrentBookingDatabase() {
+  const state = {
+    bookedCount: 0,
+    bookings: [],
+    waitlist: [],
+  }
+  const startsAt = new Date(Date.now() + 60 * 60 * 1000)
+  let initialReads = 0
+  let releaseInitialReads
+  const bothInitialReads = new Promise((resolve) => {
+    releaseInitialReads = resolve
+  })
+  let seatUpdateTail = Promise.resolve()
+  let nextId = 1
+
+  const tx = {
+    classSession: {
+      findUnique: async (args) => {
+        if (args.select) {
+          return {
+            status: 'SCHEDULED',
+            startsAt,
+            bookedCount: state.bookedCount,
+            capacity: 1,
+          }
+        }
+        const snapshot = {
+          id: 'session-1',
+          status: 'SCHEDULED',
+          startsAt,
+          capacity: 1,
+          bookedCount: state.bookedCount,
+          class: {
+            title: 'Morning yoga',
+            isActive: true,
+            instructor: { isActive: true, approvalStatus: 'APPROVED' },
+          },
+          bookings: state.bookings
+            .filter((booking) => booking.userId === args.include.bookings.where.userId)
+            .map(({ id, status }) => ({ id, status })),
+          waitlist: state.waitlist
+            .filter((entry) => entry.userId === args.include.waitlist.where.userId)
+            .map(({ id, position }) => ({ id, position })),
+        }
+        initialReads += 1
+        if (initialReads === 2) releaseInitialReads()
+        await bothInitialReads
+        return snapshot
+      },
+      updateMany: async ({ where, data }) => {
+        let release
+        const currentUpdate = new Promise((resolve) => {
+          release = resolve
+        })
+        const previousUpdate = seatUpdateTail
+        seatUpdateTail = seatUpdateTail.then(() => currentUpdate)
+        await previousUpdate
+        try {
+          if (state.bookedCount >= where.bookedCount.lt) return { count: 0 }
+          state.bookedCount += data.bookedCount.increment
+          return { count: 1 }
+        } finally {
+          release()
+        }
+      },
+    },
+    subscription: {
+      findFirst: async () => ({
+        id: 'subscription-1',
+        creditsRemaining: null,
+        plan: { type: 'SUBSCRIPTION' },
+      }),
+    },
+    booking: {
+      create: async ({ data }) => {
+        const booking = { id: `booking-${nextId++}`, ...data }
+        state.bookings.push(booking)
+        return booking
+      },
+    },
+    waitlistEntry: {
+      aggregate: async () => ({
+        _max: { position: Math.max(0, ...state.waitlist.map((entry) => entry.position)) },
+      }),
+      create: async ({ data }) => {
+        const entry = { id: `waitlist-${nextId++}`, ...data }
+        state.waitlist.push(entry)
+        return entry
+      },
+    },
+    notification: {
+      create: async () => ({}),
+    },
+  }
+
+  return {
+    state,
+    database: {
+      $transaction: (callback) => callback(tx),
+    },
+  }
+}
+
+function createResponse() {
+  return {
+    statusCode: 200,
+    body: null,
+    status(code) {
+      this.statusCode = code
+      return this
+    },
+    json(body) {
+      this.body = body
+      return this
+    },
+  }
+}
+
+test('concurrent bookings cannot claim more than the session capacity', async () => {
+  const { database, state } = createConcurrentBookingDatabase()
+  const requests = ['student-1', 'student-2'].map((id) => ({
+    req: { dbUser: { id }, params: { id: 'session-1' } },
+    res: createResponse(),
+  }))
+
+  await Promise.all(requests.map(({ req, res }) => bookSession(req, res, database)))
+
+  assert.equal(state.bookedCount, 1)
+  assert.equal(state.bookings.length, 1)
+  assert.equal(state.waitlist.length, 1)
+  assert.deepEqual(
+    requests.map(({ res }) => res.body.waitlisted).sort(),
+    [false, true]
+  )
+})
