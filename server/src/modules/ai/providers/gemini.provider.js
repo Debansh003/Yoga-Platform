@@ -194,9 +194,13 @@ export class GeminiProvider {
             }
 
             const mappedError = mapProviderError(error);
-            console.error(
-                `[GeminiProvider] Request failed (${mappedError.code}, ${mappedError.statusCode}).`,
-            );
+           console.error("[GeminiProvider] Request failed:", {
+    code: mappedError.code,
+    statusCode: mappedError.statusCode,
+    providerStatus: error?.status || error?.statusCode,
+    providerMessage: error?.message,
+    providerName: error?.name,
+});
             throw mappedError;
         }
     }
