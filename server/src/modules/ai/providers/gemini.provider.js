@@ -3,7 +3,7 @@ import { GoogleGenAI } from "@google/genai";
 import { aiConfig } from "../ai.config.js";
 import { buildWellnessSystemPrompt } from "../prompts/wellness-system.prompt.js";
 
-const REQUEST_TIMEOUT_MS = 30_000;
+const REQUEST_TIMEOUT_MS = 90_000;
 
 function providerError(code, statusCode, message, cause) {
     const error = new Error(message, { cause });
