@@ -1,3 +1,4 @@
+
 import { GoogleGenAI } from "@google/genai";
 import { aiConfig } from "../ai.config.js";
 import { buildWellnessSystemPrompt } from "../prompts/wellness-system.prompt.js";
@@ -86,17 +87,24 @@ function completeHistoryTurns(history) {
     let pendingUserMessage = null;
 
     for (const message of (Array.isArray(history) ? history : []).slice(-10)) {
-        if (typeof message?.content !== "string" || !message.content.trim()) {
+        if (
+            typeof message?.content !== "string" ||
+            !message.content.trim()
+        ) {
             continue;
         }
 
         if (message.role === "user" && pendingUserMessage === null) {
             pendingUserMessage = message.content;
-        } else if (message.role === "assistant" && pendingUserMessage !== null) {
+        } else if (
+            message.role === "assistant" &&
+            pendingUserMessage !== null
+        ) {
             turns.push(
                 { role: "user", parts: [{ text: pendingUserMessage }] },
                 { role: "model", parts: [{ text: message.content }] },
             );
+
             pendingUserMessage = null;
         }
     }
@@ -105,7 +113,10 @@ function completeHistoryTurns(history) {
 }
 
 export class GeminiProvider {
-    constructor({ GoogleGenAIClass = GoogleGenAI, config = aiConfig } = {}) {
+    constructor({
+        GoogleGenAIClass = GoogleGenAI,
+        config = aiConfig,
+    } = {}) {
         this.GoogleGenAIClass = GoogleGenAIClass;
         this.config = config;
         this.client = null;
@@ -123,7 +134,9 @@ export class GeminiProvider {
         if (!this.client) {
             this.client = new this.GoogleGenAIClass({
                 apiKey: this.config.apiKey,
-                httpOptions: { timeout: REQUEST_TIMEOUT_MS },
+                httpOptions: {
+                    timeout: REQUEST_TIMEOUT_MS,
+                },
             });
         }
 
@@ -131,17 +144,28 @@ export class GeminiProvider {
     }
 
     async generateReply(input) {
-        const { userMessage, studentContext, conversationHistory } = input;
+        const {
+            userMessage,
+            studentContext,
+            conversationHistory,
+        } = input;
+
         const client = this.getClient();
-        const systemInstruction = buildWellnessSystemPrompt(studentContext);
+        const systemInstruction =
+            buildWellnessSystemPrompt(studentContext);
 
         try {
             const response = await client.models.generateContent({
                 model: this.config.model,
+
                 contents: [
                     ...completeHistoryTurns(conversationHistory),
-                    { role: "user", parts: [{ text: userMessage }] },
+                    {
+                        role: "user",
+                        parts: [{ text: userMessage }],
+                    },
                 ],
+
                 config: {
                     systemInstruction,
                     temperature: this.config.temperature,
@@ -151,7 +175,9 @@ export class GeminiProvider {
                 },
             });
 
-            const finishReason = response?.candidates?.[0]?.finishReason;
+            const finishReason =
+                response?.candidates?.[0]?.finishReason;
+
             if (
                 response?.promptFeedback?.blockReason ||
                 [
@@ -171,7 +197,11 @@ export class GeminiProvider {
             }
 
             const reply = response?.text;
-            if (typeof reply !== "string" || !reply.trim()) {
+
+            if (
+                typeof reply !== "string" ||
+                !reply.trim()
+            ) {
                 throw providerError(
                     "AI_EMPTY_RESPONSE",
                     502,
@@ -181,26 +211,39 @@ export class GeminiProvider {
 
             return {
                 reply: reply.trim(),
+
                 suggestedClasses: this.extractSuggestedClasses(
                     reply,
                     studentContext.availableClasses || [],
                 ),
+
                 modelUsed: this.config.model,
                 source: "gemini",
             };
+
         } catch (error) {
-            if (typeof error?.code === "string" && error.code.startsWith("AI_")) {
+            if (
+                typeof error?.code === "string" &&
+                error.code.startsWith("AI_")
+            ) {
                 throw error;
             }
 
             const mappedError = mapProviderError(error);
-           console.error("[GeminiProvider] Request failed:", {
-    code: mappedError.code,
-    statusCode: mappedError.statusCode,
-    providerStatus: error?.status || error?.statusCode,
-    providerMessage: error?.message,
-    providerName: error?.name,
-});
+
+            // Diagnostic logging: never log API keys or request headers.
+            console.error("[GeminiProvider] Request failed:", {
+                code: mappedError.code,
+                statusCode: mappedError.statusCode,
+                providerStatus:
+                    error?.status || error?.statusCode || null,
+                providerMessage:
+                    error?.message || "No provider message",
+                providerName:
+                    error?.name || "UnknownError",
+                model: this.config.model,
+            });
+
             throw mappedError;
         }
     }
@@ -211,8 +254,11 @@ export class GeminiProvider {
         }
 
         const lower = text.toLowerCase();
+
         return availableClasses
-            .filter((yogaClass) => lower.includes(yogaClass.title.toLowerCase()))
+            .filter((yogaClass) =>
+                lower.includes(yogaClass.title.toLowerCase())
+            )
             .slice(0, 3);
     }
 }
