@@ -88,7 +88,7 @@ function Attendance() {
   const [range, setRange] = useState('30 Days')
   const [goal, setGoal] = useState(4)
   const [editingGoal, setEditingGoal] = useState(false)
-  const [timeZone, setTimeZone] = useState('')
+  const [timeZone, setTimeZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata')
   const [records, setRecords] = useState([])
   const [heatmap, setHeatmap] = useState({})
   const [loading, setLoading] = useState(true)
