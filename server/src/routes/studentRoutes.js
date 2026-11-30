@@ -11,6 +11,7 @@ import { getMyNotifications, markAllNotificationsRead, markNotificationRead } fr
 import { getMyPayments } from '../controllers/paymentsController.js'
 import { cancelBooking } from '../controllers/bookingCancelController.js'
 import { bookSession } from '../controllers/sessionBookingController.js'
+import { getStudentMeetingLink } from '../controllers/sessionLiveController.js'
 import { createCheckout, verifyCheckoutPayment, markCheckoutFailed } from '../controllers/checkoutController.js'
 import { validateCouponCode } from '../controllers/couponsController.js'
 import { getJournalEntries, createJournalEntry, deleteJournalEntry } from '../controllers/journalController.js'
@@ -47,6 +48,7 @@ router.patch('/notifications/:id/read', markNotificationRead)
 router.get('/payments', getMyPayments)
 
 router.post('/sessions/:id/book', bookSession)
+router.post('/sessions/:id/join', getStudentMeetingLink)
 router.delete('/bookings/:id', cancelBooking)
 
 router.post('/checkout', createCheckout)

@@ -39,9 +39,7 @@ export async function bookSession(req, res, database = prisma) {
       if (session.bookings.some((booking) => booking.status === 'BOOKED')) {
         throw bookingError('You have already booked this session.', 409)
       }
-      if (session.bookings.some((booking) => booking.status === 'CANCELLED')) {
-        throw bookingError('This booking was already cancelled and cannot be booked again.', 409)
-      }
+      const cancelledBooking = session.bookings.find((booking) => booking.status === 'CANCELLED')
 
       const waitlistEntry = session.waitlist[0]
       if (session.bookedCount >= session.capacity) {
@@ -94,6 +92,11 @@ export async function bookSession(req, res, database = prisma) {
         if (!latestSession || latestSession.status !== 'SCHEDULED' || latestSession.startsAt <= now) {
           throw bookingError('This session is no longer open for booking.', 409)
         }
+        const existingBooking = await tx.booking.findFirst({
+          where: { sessionId, userId, status: 'BOOKED' },
+          select: { id: true },
+        })
+        if (existingBooking) throw bookingError('You have already booked this session.', 409)
         const latestPosition = await tx.waitlistEntry.aggregate({
           where: { sessionId },
           _max: { position: true },
@@ -124,15 +127,26 @@ export async function bookSession(req, res, database = prisma) {
         })
       }
 
-      const booking = await tx.booking.create({
-        data: {
-          sessionId,
-          userId,
-          subscriptionId: subscription.id,
-          status: 'BOOKED',
-          creditUsed,
-        },
-      })
+      let booking
+      const bookingData = {
+        subscriptionId: subscription.id,
+        status: 'BOOKED',
+        creditUsed,
+        cancelledAt: null,
+        cancelReason: null,
+      }
+      if (cancelledBooking) {
+        const reclaimedBooking = await tx.booking.updateMany({
+          where: { id: cancelledBooking.id, userId, status: 'CANCELLED' },
+          data: bookingData,
+        })
+        if (!reclaimedBooking.count) throw bookingError('This session booking has already changed.', 409)
+        booking = await tx.booking.findUnique({ where: { id: cancelledBooking.id } })
+      } else {
+        booking = await tx.booking.create({
+          data: { sessionId, userId, ...bookingData },
+        })
+      }
       if (waitlistEntry) {
         await tx.waitlistEntry.delete({ where: { id: waitlistEntry.id } })
       }

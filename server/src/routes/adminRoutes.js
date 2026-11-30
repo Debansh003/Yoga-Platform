@@ -17,6 +17,7 @@ import { getAdminUsers, getAdminUser, updateAdminUserStatus } from '../controlle
 import { grantAdminMembership } from '../controllers/adminUserMembershipController.js'
 import { getAdminAuditLogs } from '../controllers/adminAuditController.js'
 import { getAdminClasses, createAdminClass, updateAdminClassStatus } from '../controllers/adminClassesController.js'
+import { updateSessionMeetingLink } from '../controllers/sessionLiveController.js'
 import {
   listInstructorApplications,
   getInstructorApplication,
@@ -66,6 +67,7 @@ router.get('/audit', getAdminAuditLogs)
 router.get('/classes', getAdminClasses)
 router.post('/classes', createAdminClass)
 router.patch('/classes/:id/status', updateAdminClassStatus)
+router.patch('/sessions/:id/meeting-link', updateSessionMeetingLink)
 router.get('/instructor-applications', listInstructorApplications)
 router.get('/instructor-applications/:id', getInstructorApplication)
 router.post('/instructor-applications/:id/approve', approveInstructorApplication)

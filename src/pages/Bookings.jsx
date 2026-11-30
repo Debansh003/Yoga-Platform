@@ -175,7 +175,11 @@ function Bookings() {
                           </Link>
                         ) : activeTab === 'upcoming' && (
                           <>
-                            {item.videoRoomUrl && <a href={item.videoRoomUrl} target="_blank" rel="noreferrer" className="px-4 py-2.5 rounded-xl border border-[#D1DBCF] text-sm font-semibold">Open session</a>}
+                            {item.status === 'BOOKED' && item.sessionStatus === 'LIVE' && (
+                              <Link to={`/dashboard/live/${item.sessionId}`} className="px-4 py-2.5 rounded-xl bg-[#47664A] text-white text-sm font-semibold">
+                                Join Live Class
+                              </Link>
+                            )}
                             <button type="button" disabled={cancellingId === item.id} onClick={() => cancelBooking(item)} className="px-4 py-2.5 rounded-xl border border-[#D1DBCF] text-sm font-semibold text-[#7a5550] disabled:opacity-50">
                               {cancellingId === item.id ? 'Cancelling…' : 'Cancel booking'}
                             </button>
