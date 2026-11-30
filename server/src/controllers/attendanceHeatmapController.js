@@ -64,7 +64,14 @@ export async function getAttendanceHeatmap(req, res, database = prisma) {
       totalClassesInPeriod: attendances.length,
     })
   } catch (error) {
-    console.error('Get attendance heatmap error:', error)
+    console.error('[AttendanceHeatmap] Request failed:', {
+      endpoint: 'GET /api/me/attendance/heatmap',
+      name: error?.name,
+      message: error?.message,
+      code: error?.code,
+      meta: error?.meta,
+      stack: error?.stack,
+    })
     return res.status(500).json({ error: 'Unable to load attendance heatmap.' })
   }
 }

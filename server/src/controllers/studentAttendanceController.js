@@ -56,7 +56,14 @@ export async function getMyAttendance(req, res, database = prisma) {
       })),
     })
   } catch (error) {
-    console.error('Get student attendance error:', error)
+    console.error('[StudentAttendance] Request failed:', {
+      endpoint: 'GET /api/me/attendance',
+      name: error?.name,
+      message: error?.message,
+      code: error?.code,
+      meta: error?.meta,
+      stack: error?.stack,
+    })
     return res.status(500).json({ error: 'Unable to load attendance records.' })
   }
 }
