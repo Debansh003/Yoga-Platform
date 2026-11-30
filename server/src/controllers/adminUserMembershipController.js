@@ -10,7 +10,7 @@ function requestError(message, statusCode) {
   return error
 }
 
-export async function grantAdminMembership(req, res, database = prisma) {
+async function handleAdminMembershipGrant(req, res, prismaClient) {
   const { planId, durationDays, reason } = req.body || {}
 
   if (typeof planId !== 'string' || !planId.trim()) {
@@ -32,7 +32,7 @@ export async function grantAdminMembership(req, res, database = prisma) {
   const currentPeriodEnd = new Date(now.getTime() + durationDays * DAY_IN_MILLISECONDS)
 
   try {
-    const subscription = await database.$transaction(async (tx) => {
+    const subscription = await prismaClient.$transaction(async (tx) => {
       const user = await tx.user.findUnique({
         where: { id: userId },
         select: { id: true, email: true, deletedAt: true },
@@ -116,3 +116,11 @@ export async function grantAdminMembership(req, res, database = prisma) {
     return res.status(500).json({ error: 'Unable to grant membership.' })
   }
 }
+
+export function createAdminMembershipGrantHandler(prismaClient) {
+  return function grantAdminMembership(req, res) {
+    return handleAdminMembershipGrant(req, res, prismaClient)
+  }
+}
+
+export const grantAdminMembership = createAdminMembershipGrantHandler(prisma)

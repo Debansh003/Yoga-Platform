@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { grantAdminMembership } from './adminUserMembershipController.js'
+import {
+  createAdminMembershipGrantHandler,
+  grantAdminMembership,
+} from './adminUserMembershipController.js'
+import prisma from '../config/prisma.js'
 import { getMySubscription } from './subscriptionController.js'
 import { requireRole } from '../middleware/requireRole.js'
 
@@ -72,11 +76,15 @@ function createResponse() {
   }
 }
 
+function callGrantHandler(req, res, database) {
+  return createAdminMembershipGrantHandler(database)(req, res, () => {})
+}
+
 test('grants an active manual membership and records its reason and administrator', async () => {
   const { database, state } = createDatabase()
   const response = createResponse()
 
-  await grantAdminMembership(createRequest(), response, database)
+  await callGrantHandler(createRequest(), response, database)
 
   assert.equal(response.statusCode, 201)
   assert.equal(response.body.subscription.status, 'ACTIVE')
@@ -99,11 +107,28 @@ test('grants an active manual membership and records its reason and administrato
   })
 })
 
+test('Express next argument does not replace the Prisma transaction client', async () => {
+  const { database, state } = createDatabase()
+  const response = createResponse()
+  const originalTransaction = prisma.$transaction
+  prisma.$transaction = database.$transaction
+
+  try {
+    await grantAdminMembership(createRequest(), response, () => {})
+  } finally {
+    prisma.$transaction = originalTransaction
+  }
+
+  assert.equal(response.statusCode, 201)
+  assert.equal(state.subscriptions.length, 1)
+  assert.equal(state.events.length, 1)
+})
+
 test('does not create another subscription when the student already has an active one', async () => {
   const { database, state } = createDatabase({ activeSubscription: { id: 'existing-subscription' } })
   const response = createResponse()
 
-  await grantAdminMembership(createRequest(), response, database)
+  await callGrantHandler(createRequest(), response, database)
 
   assert.equal(response.statusCode, 409)
   assert.match(response.body.error, /already has an active membership/)
@@ -120,7 +145,7 @@ test('rejects unknown and inactive plans without writing records', async (t) => 
       const { database, state } = createDatabase({ plan })
       const response = createResponse()
 
-      await grantAdminMembership(createRequest(), response, database)
+      await callGrantHandler(createRequest(), response, database)
 
       assert.equal(response.statusCode, expectedStatus)
       assert.equal(state.subscriptions.length, 0)
@@ -133,7 +158,7 @@ test('rejects a missing target user without writing records', async () => {
   const { database, state } = createDatabase({ user: null })
   const response = createResponse()
 
-  await grantAdminMembership(createRequest(), response, database)
+  await callGrantHandler(createRequest(), response, database)
 
   assert.equal(response.statusCode, 404)
   assert.equal(state.subscriptions.length, 0)
@@ -150,7 +175,7 @@ test('rejects unsupported duration and blank or oversized reasons', async (t) =>
       const { database, state } = createDatabase()
       const response = createResponse()
 
-      await grantAdminMembership(createRequest({ body: { ...createRequest().body, ...body } }), response, database)
+      await callGrantHandler(createRequest({ body: { ...createRequest().body, ...body } }), response, database)
 
       assert.equal(response.statusCode, 400)
       assert.equal(state.subscriptions.length, 0)
