@@ -11,7 +11,7 @@ const router = Router()
 router.get('/plans', getPlans)
 router.get('/poses', getPoses)
 router.get('/sessions', optionalSupabaseUser, getSessions)
-router.get('/sessions/:id', authenticateSupabaseUser, getSessionDetail)
+router.get('/sessions/:id', authenticateSupabaseUser, (req, res) => getSessionDetail(req, res))
 router.get('/search', searchAll)
 
 export default router
