@@ -77,6 +77,19 @@ test('meeting link update rejects insecure URLs and non-assigned instructors', a
   assert.equal(unauthorizedResponse.statusCode, 404)
 })
 
+test('meeting link update rejects sessions that are no longer scheduled', async () => {
+  const response = createResponse()
+
+  await updateSessionMeetingLink(
+    { dbUser: { id: 'instructor-user', role: 'INSTRUCTOR' }, params: { id: 'session-1' }, body: { meetingUrl: 'https://meet.google.com/abc-defg-hij' } },
+    response,
+    instructorDatabase({ id: 'session-1', status: 'COMPLETED' })
+  )
+
+  assert.equal(response.statusCode, 409)
+  assert.match(response.body.error, /only be changed before a session starts/)
+})
+
 test('admin can update a meeting link through the admin route controller', async () => {
   let savedUrl
   const database = {
@@ -136,6 +149,25 @@ test('instructor can complete only a live session', async () => {
 
   assert.equal(response.statusCode, 200)
   assert.equal(updatedStatus, 'COMPLETED')
+})
+
+test('a completed session cannot be started again', async () => {
+  const response = createResponse()
+
+  await startInstructorSession(
+    { dbUser: { id: 'instructor-user', role: 'INSTRUCTOR' }, params: { id: 'session-1' } },
+    response,
+    instructorDatabase({
+      id: 'session-1',
+      status: 'COMPLETED',
+      videoRoomUrl: 'https://meet.google.com/abc-defg-hij',
+      startsAt: new Date(Date.now() - 60_000),
+      endsAt: new Date(Date.now() + 60 * 60_000),
+    })
+  )
+
+  assert.equal(response.statusCode, 409)
+  assert.match(response.body.error, /Only scheduled sessions can be started/)
 })
 
 function joinDatabase(booking) {
