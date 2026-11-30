@@ -47,7 +47,7 @@ router.post('/notifications/read-all', markAllNotificationsRead)
 router.patch('/notifications/:id/read', markNotificationRead)
 router.get('/payments', getMyPayments)
 
-router.post('/sessions/:id/book', bookSession)
+router.post('/sessions/:id/book', (req, res) => bookSession(req, res))
 router.post('/sessions/:id/join', getStudentMeetingLink)
 router.delete('/bookings/:id', cancelBooking)
 
