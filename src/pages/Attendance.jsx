@@ -10,6 +10,7 @@ import {
   Activity,
 } from 'lucide-react'
 import { api } from '../lib/api'
+import { loadIndependentRequests } from '../lib/loadIndependentRequests'
 
 const ranges = ['7 Days', '30 Days', '3 Months', 'Year']
 const attendedStatuses = new Set(['ATTENDED', 'LATE'])
@@ -92,10 +93,13 @@ function Attendance() {
   const [records, setRecords] = useState([])
   const [heatmap, setHeatmap] = useState({})
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [profileError, setProfileError] = useState('')
+  const [historyError, setHistoryError] = useState('')
+  const [heatmapError, setHeatmapError] = useState('')
   const inFlight = useRef(false)
   const refreshPending = useRef(false)
   const lastLifecycleRefresh = useRef(0)
+  const attendanceMounted = useRef(false)
   const latestParams = useRef({ range, timeZone })
   latestParams.current = { range, timeZone }
 
@@ -107,8 +111,7 @@ function Attendance() {
       })
       .catch((requestError) => {
         if (active) {
-          setError(requestError.message || 'Unable to load your attendance settings.')
-          setLoading(false)
+          setProfileError(requestError.message || 'Unable to load your attendance settings.')
         }
       })
     return () => { active = false }
@@ -125,28 +128,45 @@ function Attendance() {
     do {
       refreshPending.current = false
       setLoading(true)
-      setError('')
       const currentParams = latestParams.current
       const boundaries = getRangeBoundaries(currentParams.range, currentParams.timeZone)
       const query = new URLSearchParams(boundaries).toString()
-      try {
-        const [historyResponse, heatmapResponse] = await Promise.all([
-          api.get(`/api/me/attendance?${query}`),
-          api.get(`/api/me/attendance/heatmap?${query}`),
-        ])
-        if (latestParams.current.range !== currentParams.range || latestParams.current.timeZone !== currentParams.timeZone) {
-          refreshPending.current = true
-        } else {
-          setRecords(Array.isArray(historyResponse.records) ? historyResponse.records : [])
-          setHeatmap(heatmapResponse.days || {})
-        }
-      } catch (requestError) {
-        if (latestParams.current.range === currentParams.range && latestParams.current.timeZone === currentParams.timeZone) {
-          setError(requestError.message || 'Unable to load attendance data.')
-        }
-      } finally {
-        setLoading(false)
+      const [historyResult, heatmapResult] = await loadIndependentRequests([
+        () => api.get(`/api/me/attendance?${query}`),
+        () => api.get(`/api/me/attendance/heatmap?${query}`),
+      ])
+      if (!attendanceMounted.current) {
+        inFlight.current = false
+        refreshPending.current = false
+        return
       }
+      if (latestParams.current.range !== currentParams.range || latestParams.current.timeZone !== currentParams.timeZone) {
+        refreshPending.current = true
+      } else {
+        if (historyResult.status === 'fulfilled') {
+          if (Array.isArray(historyResult.value?.records)) {
+            setRecords(historyResult.value.records)
+            setHistoryError('')
+          } else {
+            setHistoryError('The attendance history response has an unexpected format.')
+          }
+        } else {
+          setHistoryError(historyResult.reason?.message || 'Unable to load attendance records.')
+        }
+
+        if (heatmapResult.status === 'fulfilled') {
+          const days = heatmapResult.value?.days
+          if (days && typeof days === 'object' && !Array.isArray(days)) {
+            setHeatmap(days)
+            setHeatmapError('')
+          } else {
+            setHeatmapError('The attendance heatmap response has an unexpected format.')
+          }
+        } else {
+          setHeatmapError(heatmapResult.reason?.message || 'Unable to load attendance heatmap.')
+        }
+      }
+      setLoading(false)
       shouldContinue = refreshPending.current
     } while (shouldContinue)
     inFlight.current = false
@@ -154,6 +174,7 @@ function Attendance() {
 
   useEffect(() => {
     if (!timeZone) return undefined
+    attendanceMounted.current = true
     let timer
     const refreshWhenVisible = () => {
       const now = Date.now()
@@ -173,6 +194,7 @@ function Attendance() {
     window.addEventListener('focus', refreshWhenVisible)
     document.addEventListener('visibilitychange', refreshWhenVisible)
     return () => {
+      attendanceMounted.current = false
       window.clearTimeout(timer)
       window.removeEventListener('focus', refreshWhenVisible)
       document.removeEventListener('visibilitychange', refreshWhenVisible)
@@ -257,7 +279,15 @@ function Attendance() {
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex gap-1 p-1 bg-[#edf1e9] rounded-xl">
             {ranges.map((item) => (
-              <button key={item} onClick={() => setRange(item)} className={`px-3 py-2 text-xs rounded-lg transition ${range === item ? 'bg-white text-[#354d39] shadow-sm font-semibold' : 'text-gray-500 hover:text-[#354d39]'}`}>
+              <button key={item} onClick={() => {
+                if (item !== range) {
+                  setRange(item)
+                  setRecords([])
+                  setHeatmap({})
+                  setHistoryError('')
+                  setHeatmapError('')
+                }
+              }} className={`px-3 py-2 text-xs rounded-lg transition ${range === item ? 'bg-white text-[#354d39] shadow-sm font-semibold' : 'text-gray-500 hover:text-[#354d39]'}`}>
                 {item}
               </button>
             ))}
@@ -268,7 +298,11 @@ function Attendance() {
         </div>
       </div>
 
-      {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-700">{error}</p>}
+      {(profileError || historyError || heatmapError) && <div className="space-y-2">
+        {profileError && <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-700">Account settings unavailable: {profileError}</p>}
+        {historyError && <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-700">Attendance history unavailable: {historyError}</p>}
+        {heatmapError && <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-700">Practice activity unavailable: {heatmapError}</p>}
+      </div>}
 
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
         {cards.map((stat) => {
@@ -295,8 +329,8 @@ function Attendance() {
 
       <section className="bg-white border border-[#e6ebe3] rounded-2xl p-6">
         <div className="flex items-center gap-3"><Activity className="text-[#78947a]" size={21} /><div><h2 className="font-bold text-[#354d39]">Practice Activity</h2><p className="text-xs text-gray-500 mt-1">Attendance activity for the selected period.</p></div></div>
-        {loading ? <p className="py-10 text-center text-sm text-gray-400">Loading practice activity…</p> : !heatmapEntries.length ? <div className="min-h-40 flex flex-col items-center justify-center text-center"><CalendarDays size={30} className="text-gray-300" /><p className="text-sm font-medium text-gray-500 mt-3">No activity data available</p><p className="text-xs text-gray-400 mt-1">Recorded attended classes will appear here.</p></div> : <div className="mt-6 flex flex-wrap gap-2">{heatmapEntries.map(([day, activity]) => <div key={day} title={`${day}: ${activity.count} class${activity.count === 1 ? '' : 'es'}, ${activity.minutes} minutes`} className="h-8 w-8 rounded-md border border-[#e6ebe3]" style={{ backgroundColor: `rgba(88, 118, 91, ${0.15 + 0.8 * activity.count / maxDayCount})` }} />)}</div>}
-        {!loading && heatmapEntries.length > 0 && <div className="mt-3 flex flex-wrap gap-3 text-xs text-gray-500">{heatmapEntries.map(([day, activity]) => <span key={day}>{day}: {activity.count} class{activity.count === 1 ? '' : 'es'}</span>)}</div>}
+        {loading ? <p className="py-10 text-center text-sm text-gray-400">Loading practice activity…</p> : heatmapError ? <div className="min-h-40 flex items-center justify-center text-center text-sm text-red-700">Practice activity could not be loaded.</div> : !heatmapEntries.length ? <div className="min-h-40 flex flex-col items-center justify-center text-center"><CalendarDays size={30} className="text-gray-300" /><p className="text-sm font-medium text-gray-500 mt-3">No activity data available</p><p className="text-xs text-gray-400 mt-1">Recorded attended classes will appear here.</p></div> : <div className="mt-6 flex flex-wrap gap-2">{heatmapEntries.map(([day, activity]) => <div key={day} title={`${day}: ${activity.count} class${activity.count === 1 ? '' : 'es'}, ${activity.minutes} minutes`} className="h-8 w-8 rounded-md border border-[#e6ebe3]" style={{ backgroundColor: `rgba(88, 118, 91, ${0.15 + 0.8 * activity.count / maxDayCount})` }} />)}</div>}
+        {!loading && !heatmapError && heatmapEntries.length > 0 && <div className="mt-3 flex flex-wrap gap-3 text-xs text-gray-500">{heatmapEntries.map(([day, activity]) => <span key={day}>{day}: {activity.count} class{activity.count === 1 ? '' : 'es'}</span>)}</div>}
       </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -310,7 +344,7 @@ function Attendance() {
 
       <section className="bg-white border border-[#e6ebe3] rounded-2xl p-6">
         <div><h2 className="font-bold text-[#354d39]">Attendance Records</h2><p className="text-xs text-gray-500 mt-1">Your detailed class attendance history for {range.toLowerCase()}.</p></div>
-        {loading ? <p className="py-12 text-center text-sm text-gray-400">Loading attendance records…</p> : !records.length ? <div className="py-12 text-center"><CalendarDays size={30} className="mx-auto text-gray-300" /><p className="text-sm font-semibold text-gray-500 mt-3">No attendance records in this period</p><p className="text-xs text-gray-400 mt-1">When an instructor records your attendance, it will appear here.</p></div> : <div className="overflow-x-auto mt-5"><table className="w-full min-w-[650px] text-left text-sm"><thead><tr className="border-b border-[#e6ebe3] text-xs text-gray-500"><th className="py-3 pr-3">Date</th><th className="py-3 pr-3">Class</th><th className="py-3 pr-3">Instructor</th><th className="py-3 pr-3">Style</th><th className="py-3 pr-3">Minutes</th><th className="py-3">Status</th></tr></thead><tbody>{records.map((record) => <tr key={record.id} className="border-b border-[#f0f3ee] last:border-0"><td className="py-3 pr-3">{dateKeyInZone(new Date(record.date), timeZone)}</td><td className="py-3 pr-3">{record.classTitle}</td><td className="py-3 pr-3">{record.instructorName}</td><td className="py-3 pr-3">{record.style}</td><td className="py-3 pr-3">{Number(record.minutes) > 0 ? record.minutes : '—'}</td><td className="py-3">{record.status}</td></tr>)}</tbody></table></div>}
+        {loading ? <p className="py-12 text-center text-sm text-gray-400">Loading attendance records…</p> : historyError ? <div role="alert" className="py-12 text-center text-sm text-red-700">Attendance records could not be loaded.</div> : !records.length ? <div className="py-12 text-center"><CalendarDays size={30} className="mx-auto text-gray-300" /><p className="text-sm font-semibold text-gray-500 mt-3">No attendance records in this period</p><p className="text-xs text-gray-400 mt-1">When an instructor records your attendance, it will appear here.</p></div> : <div className="overflow-x-auto mt-5"><table className="w-full min-w-[650px] text-left text-sm"><thead><tr className="border-b border-[#e6ebe3] text-xs text-gray-500"><th className="py-3 pr-3">Date</th><th className="py-3 pr-3">Class</th><th className="py-3 pr-3">Instructor</th><th className="py-3 pr-3">Style</th><th className="py-3 pr-3">Minutes</th><th className="py-3">Status</th></tr></thead><tbody>{records.map((record) => <tr key={record.id} className="border-b border-[#f0f3ee] last:border-0"><td className="py-3 pr-3">{dateKeyInZone(new Date(record.date), timeZone)}</td><td className="py-3 pr-3">{record.classTitle}</td><td className="py-3 pr-3">{record.instructorName}</td><td className="py-3 pr-3">{record.style}</td><td className="py-3 pr-3">{Number(record.minutes) > 0 ? record.minutes : '—'}</td><td className="py-3">{record.status}</td></tr>)}</tbody></table></div>}
       </section>
     </div>
   )
