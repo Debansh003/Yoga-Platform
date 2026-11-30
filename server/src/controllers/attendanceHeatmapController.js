@@ -1,46 +1,66 @@
 import prisma from '../config/prisma.js'
 
-export async function getAttendanceHeatmap(req, res) {
+function parseDateBoundary(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value)) return null
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+export async function getAttendanceHeatmap(req, res, database = prisma) {
   try {
-    // Preserve the original Next.js handler's default and query parsing.
     const weeks = Number.parseInt(req.query.weeks || '12', 10)
-    const userId = req.dbUser.id
+    if (!Number.isInteger(weeks) || weeks < 1 || weeks > 104) {
+      return res.status(400).json({ error: 'Weeks must be between 1 and 104.' })
+    }
 
-    const startDate = new Date()
-    startDate.setDate(startDate.getDate() - weeks * 7)
+    const hasRange = Boolean(req.query.start || req.query.end)
+    const requestedStart = req.query.start ? parseDateBoundary(req.query.start) : null
+    const requestedEnd = req.query.end ? parseDateBoundary(req.query.end) : null
+    if (hasRange && (!requestedStart || !requestedEnd || requestedStart >= requestedEnd)) {
+      return res.status(400).json({ error: 'Valid start and end date boundaries are required.' })
+    }
 
-    const attendances = await prisma.attendance.findMany({
+    const endDate = requestedEnd || new Date()
+    const startDate = requestedStart || new Date(endDate.getTime() - weeks * 7 * 24 * 60 * 60 * 1000)
+    const dayFormatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone: req.dbUser.timezone || 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    })
+    const attendances = await database.attendance.findMany({
       where: {
-        userId,
-        status: 'ATTENDED',
-        createdAt: { gte: startDate },
-      },
-      include: {
+        userId: req.dbUser.id,
+        status: { in: ['ATTENDED', 'LATE'] },
         session: {
-          include: { class: true },
+          startsAt: { gte: startDate, lt: endDate },
+          status: { not: 'CANCELLED' },
+        },
+        booking: { is: { status: { in: ['BOOKED', 'COMPLETED'] } } },
+      },
+      select: {
+        minutesAttended: true,
+        session: {
+          select: { startsAt: true, class: { select: { title: true } } },
         },
       },
+      orderBy: { session: { startsAt: 'asc' } },
     })
 
-    // Aggregate attendance by YYYY-MM-DD, matching the original response.
-    const dayMap = {}
-
+    const days = {}
     for (const attendance of attendances) {
-      const day = attendance.createdAt.toISOString().split('T')[0]
-
-      if (!dayMap[day]) {
-        dayMap[day] = { count: 0, minutes: 0, classes: [] }
-      }
-
-      dayMap[day].count += 1
-      dayMap[day].minutes +=
-        attendance.minutesAttended || attendance.session.class.durationMin
-      dayMap[day].classes.push(attendance.session.class.title)
+      const day = dayFormatter.format(attendance.session.startsAt)
+      if (!days[day]) days[day] = { count: 0, minutes: 0, classes: [] }
+      days[day].count += 1
+      days[day].minutes += attendance.minutesAttended || 0
+      days[day].classes.push(attendance.session.class.title)
     }
 
     return res.status(200).json({
       weeks,
-      days: dayMap,
+      start: startDate.toISOString(),
+      end: endDate.toISOString(),
+      days,
       totalClassesInPeriod: attendances.length,
     })
   } catch (error) {

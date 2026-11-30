@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { authenticateSupabaseUser } from '../middleware/auth.js'
 import { getMe, updateMe } from '../controllers/meController.js'
 import { getAttendanceHeatmap } from '../controllers/attendanceHeatmapController.js'
+import { getMyAttendance } from '../controllers/studentAttendanceController.js'
 import { getMyBadges } from '../controllers/badgesController.js'
 import { getMyBookings } from '../controllers/bookingController.js'
 import { getMyMilestones } from '../controllers/milestonesController.js'
@@ -35,6 +36,7 @@ router.post('/instructor-applications', submitInstructorApplication)
 router.patch('/instructor-applications/me', updateRejectedInstructorApplication)
 
 router.patch('/me', updateMe)
+router.get('/me/attendance', getMyAttendance)
 router.get('/me/attendance/heatmap', getAttendanceHeatmap)
 router.get('/me/badges', getMyBadges)
 router.get('/me/bookings', getMyBookings)
