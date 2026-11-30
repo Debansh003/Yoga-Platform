@@ -2,6 +2,7 @@ import prisma from '../config/prisma.js'
 
 export async function getMe(req, res) {
   try {
+    const now = new Date()
     const { dbUser, authUser } = {
       dbUser: req.dbUser,
       authUser: req.authUser,
@@ -14,6 +15,7 @@ export async function getMe(req, res) {
         subscriptions: {
           where: {
             status: { in: ['ACTIVE', 'TRIALING'] },
+            currentPeriodEnd: { gt: now },
           },
           include: { plan: true },
           orderBy: { createdAt: 'desc' },

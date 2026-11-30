@@ -2,11 +2,22 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { bookSession } from './sessionBookingController.js'
 
-function createConcurrentBookingDatabase() {
+function createConcurrentBookingDatabase({
+  subscription = {
+    id: 'subscription-1',
+    status: 'ACTIVE',
+    creditsRemaining: null,
+    currentPeriodEnd: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    plan: { type: 'SUBSCRIPTION' },
+  },
+  synchronizeInitialReads = true,
+} = {}) {
   const state = {
     bookedCount: 0,
     bookings: [],
     waitlist: [],
+    subscription,
+    creditLedger: [],
   }
   const startsAt = new Date(Date.now() + 60 * 60 * 1000)
   let initialReads = 0
@@ -47,8 +58,10 @@ function createConcurrentBookingDatabase() {
             .map(({ id, position }) => ({ id, position })),
         }
         initialReads += 1
-        if (initialReads === 2) releaseInitialReads()
-        await bothInitialReads
+        if (synchronizeInitialReads) {
+          if (initialReads === 2) releaseInitialReads()
+          await bothInitialReads
+        }
         return snapshot
       },
       updateMany: async ({ where, data }) => {
@@ -69,11 +82,30 @@ function createConcurrentBookingDatabase() {
       },
     },
     subscription: {
-      findFirst: async () => ({
-        id: 'subscription-1',
-        creditsRemaining: null,
-        plan: { type: 'SUBSCRIPTION' },
-      }),
+      findFirst: async ({ where }) => {
+        if (!state.subscription ||
+            !where.status.in.includes(state.subscription.status) ||
+            state.subscription.currentPeriodEnd <= where.currentPeriodEnd.gt) {
+          return null
+        }
+        return state.subscription
+      },
+      updateMany: async ({ where, data }) => {
+        if (!state.subscription ||
+            state.subscription.creditsRemaining <= where.creditsRemaining.gt ||
+            state.subscription.currentPeriodEnd <= where.currentPeriodEnd.gt) {
+          return { count: 0 }
+        }
+        state.subscription.creditsRemaining -= data.creditsRemaining.decrement
+        return { count: 1 }
+      },
+      findUnique: async () => state.subscription,
+    },
+    creditLedger: {
+      create: async ({ data }) => {
+        state.creditLedger.push(data)
+        return data
+      },
     },
     booking: {
       create: async ({ data }) => {
@@ -136,4 +168,46 @@ test('concurrent bookings cannot claim more than the session capacity', async ()
     requests.map(({ res }) => res.body.waitlisted).sort(),
     [false, true]
   )
+})
+
+test('a credit-based membership deducts one credit when a booking succeeds', async () => {
+  const { database, state } = createConcurrentBookingDatabase({
+    subscription: {
+      id: 'subscription-credits',
+      status: 'ACTIVE',
+      creditsRemaining: 2,
+      currentPeriodEnd: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      plan: { type: 'CLASS_PACK' },
+    },
+    synchronizeInitialReads: false,
+  })
+  const response = createResponse()
+
+  await bookSession({ dbUser: { id: 'student-1' }, params: { id: 'session-1' } }, response, database)
+
+  assert.equal(response.statusCode, 200)
+  assert.equal(response.body.creditsRemaining, 1)
+  assert.equal(state.subscription.creditsRemaining, 1)
+  assert.equal(state.creditLedger.length, 1)
+  assert.equal(state.creditLedger[0].reason, 'BOOKING')
+})
+
+test('an expired active-status membership cannot book a class', async () => {
+  const { database, state } = createConcurrentBookingDatabase({
+    subscription: {
+      id: 'subscription-expired',
+      status: 'ACTIVE',
+      creditsRemaining: null,
+      currentPeriodEnd: new Date(Date.now() - 24 * 60 * 60 * 1000),
+      plan: { type: 'SUBSCRIPTION' },
+    },
+    synchronizeInitialReads: false,
+  })
+  const response = createResponse()
+
+  await bookSession({ dbUser: { id: 'student-1' }, params: { id: 'session-1' } }, response, database)
+
+  assert.equal(response.statusCode, 402)
+  assert.match(response.body.error, /active membership/)
+  assert.equal(state.bookings.length, 0)
 })
