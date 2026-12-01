@@ -36,6 +36,7 @@ import {
 } from '../controllers/onboardingController.js'
 import { getMyUserState } from '../controllers/userStateController.js'
 import { exportMyData } from '../controllers/exportController.js'
+import { getRecommendations } from '../controllers/recommendationsController.js'
 
 const router = Router()
 
@@ -57,6 +58,7 @@ router.post('/me/onboarding/welcome/dismiss', dismissWelcome)
 router.post('/me/onboarding/codes', capturePendingCodes)
 router.delete('/me/onboarding/limitations', deleteMyLimitations)
 router.get('/me/export', exportMyData)
+router.get('/recommendations', getRecommendations)
 router.get('/instructor-applications/me', getMyInstructorApplication)
 router.post('/instructor-applications', submitInstructorApplication)
 router.patch('/instructor-applications/me', updateRejectedInstructorApplication)
