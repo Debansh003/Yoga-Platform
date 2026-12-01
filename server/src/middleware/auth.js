@@ -42,11 +42,8 @@ function authError(message, statusCode = 401, code = 'AUTHENTICATION_REQUIRED') 
 }
 
 /**
- * Resolve a verified Supabase identity to the existing Prisma user record.
- * Existing users are never silently reassigned from one Supabase subject to
- * another: email-based linking is allowed only when Supabase confirms the
- * email address. Configured admin emails retain the original allow-list
- * behaviour, but promotion also requires a verified email.
+ * Resolve a verified Supabase identity to the existing Prisma user record
+ * inside a transaction so concurrent first-time requests create/link once.
  */
 async function resolveDatabaseUser(authUser) {
   if (!authUser?.id || !authUser?.email) {
@@ -56,76 +53,72 @@ async function resolveDatabaseUser(authUser) {
   const email = authUser.email.trim().toLowerCase()
   const emailVerified = Boolean(authUser.email_confirmed_at)
   const configuredAdmin = emailVerified && isConfiguredAdminEmail(email)
-
-  let dbUser = await prisma.user.findFirst({
-    where: {
-      deletedAt: null,
-      OR: [{ supabaseId: authUser.id }, { email }],
-    },
-  })
-
-  if (dbUser) {
-    if (dbUser.deletedAt) {
-      throw authError('This account has been deactivated.', 403, 'ACCOUNT_DEACTIVATED')
-    }
-    if (dbUser.supabaseId && dbUser.supabaseId !== authUser.id) {
-      throw authError(
-        'This email is already linked to a different authentication account. Contact support.',
-        409,
-        'IDENTITY_LINK_CONFLICT',
-      )
-    }
-
-    const data = {}
-    if (!dbUser.supabaseId) {
-      if (!emailVerified) {
-        throw authError('Verify your email before linking this account.', 403, 'EMAIL_VERIFICATION_REQUIRED')
-      }
-      data.supabaseId = authUser.id
-    }
-    if (emailVerified && authUser.email_confirmed_at && !dbUser.emailVerified) {
-      data.emailVerified = new Date(authUser.email_confirmed_at)
-    }
-    if (configuredAdmin && dbUser.role !== 'ADMIN') {
-      data.role = 'ADMIN'
-    }
-
-    if (Object.keys(data).length) {
-      dbUser = await prisma.user.update({ where: { id: dbUser.id }, data })
-    }
-    return dbUser
-  }
-
   const name =
     authUser.user_metadata?.full_name ||
     authUser.user_metadata?.name ||
     email.split('@')[0] ||
     'ZenFlow Yogi'
+  const image = authUser.user_metadata?.avatar_url || authUser.user_metadata?.picture || null
 
-  try {
-    return await prisma.user.create({
-      data: {
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`auth_user:${email}`}, 0))`
+
+    let dbUser = await tx.user.findFirst({
+      where: {
+        OR: [{ supabaseId: authUser.id }, { email }],
+      },
+    })
+
+    if (dbUser) {
+      if (dbUser.deletedAt) {
+        throw authError('This account has been deactivated.', 403, 'ACCOUNT_DEACTIVATED')
+      }
+      if (dbUser.supabaseId && dbUser.supabaseId !== authUser.id) {
+        throw authError(
+          'This email is already linked to a different authentication account. Contact support.',
+          409,
+          'IDENTITY_LINK_CONFLICT',
+        )
+      }
+
+      const data = {}
+      if (!dbUser.supabaseId) {
+        if (!emailVerified) {
+          throw authError('Verify your email before linking this account.', 403, 'EMAIL_VERIFICATION_REQUIRED')
+        }
+        data.supabaseId = authUser.id
+      }
+      if (emailVerified && authUser.email_confirmed_at && !dbUser.emailVerified) {
+        data.emailVerified = new Date(authUser.email_confirmed_at)
+      }
+      if (configuredAdmin && dbUser.role !== 'ADMIN') {
+        data.role = 'ADMIN'
+      }
+
+      if (Object.keys(data).length) {
+        dbUser = await tx.user.update({ where: { id: dbUser.id }, data })
+      }
+      return dbUser
+    }
+
+    return tx.user.upsert({
+      where: { supabaseId: authUser.id },
+      update: {
+        ...(emailVerified && authUser.email_confirmed_at
+          ? { emailVerified: new Date(authUser.email_confirmed_at) }
+          : {}),
+        ...(configuredAdmin ? { role: 'ADMIN' } : {}),
+      },
+      create: {
         supabaseId: authUser.id,
         email,
         name,
         role: configuredAdmin ? 'ADMIN' : 'STUDENT',
         emailVerified: emailVerified ? new Date(authUser.email_confirmed_at) : null,
-        image: authUser.user_metadata?.avatar_url || authUser.user_metadata?.picture || null,
+        image,
       },
     })
-  } catch (error) {
-    if (error?.code === 'P2002') {
-      const racedUser = await prisma.user.findFirst({ where: { OR: [{ supabaseId: authUser.id }, { email }] } })
-      if (racedUser?.deletedAt) {
-        throw authError('This account has been deactivated.', 403, 'ACCOUNT_DEACTIVATED')
-      }
-      if (racedUser?.supabaseId && racedUser.supabaseId !== authUser.id) {
-        throw authError('This email is already linked to a different authentication account.', 409, 'IDENTITY_LINK_CONFLICT')
-      }
-      if (racedUser) return racedUser
-    }
-    throw error
-  }
+  })
 }
 
 export async function authenticateSupabaseUser(req, res, next) {
@@ -158,8 +151,6 @@ export async function optionalSupabaseUser(req, res, next) {
     }
     return next()
   } catch {
-    // The source GET /api/sessions endpoint remains public when optional auth
-    // cannot be resolved, matching the original getAuthUser() fallback.
     return next()
   }
 }
