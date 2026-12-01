@@ -226,7 +226,7 @@ export class OnboardingRepository {
 
   async ensureTrialForVerifiedCompletedUser({ userId, trialIdentifiers, trialConfig }) {
     return this.db.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`onboarding:${userId}`}, 0))`
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`onboarding:${userId}`}, 0))`
       const user = await tx.user.findUnique({
         where: { id: userId },
         include: {
@@ -256,7 +256,7 @@ export class OnboardingRepository {
 
   async saveStep({ userId, stepId, userPatch, nextStep, expectedVersion, flowVersion }) {
     return this.db.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`onboarding:${userId}`}, 0))`
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`onboarding:${userId}`}, 0))`
 
       const existing = await tx.onboardingProgress.findUnique({
         where: { userId },
@@ -364,7 +364,7 @@ export class OnboardingRepository {
     expectedVersion,
   }) {
     return this.db.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`onboarding:${userId}`}, 0))`
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`onboarding:${userId}`}, 0))`
 
       const [user, existingProgress] = await Promise.all([
         tx.user.findUnique({
@@ -658,7 +658,7 @@ export class OnboardingRepository {
 
   async applyPendingCodesIfVerified(userId) {
     return this.db.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`codes:${userId}`}, 0))`
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`codes:${userId}`}, 0))`
 
       const user = await tx.user.findUnique({
         where: { id: userId },

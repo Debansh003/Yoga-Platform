@@ -61,7 +61,7 @@ async function resolveDatabaseUser(authUser) {
   const image = authUser.user_metadata?.avatar_url || authUser.user_metadata?.picture || null
 
   return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`auth_user:${email}`}, 0))`
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`auth_user:${email}`}, 0))`
 
     let dbUser = await tx.user.findFirst({
       where: {
