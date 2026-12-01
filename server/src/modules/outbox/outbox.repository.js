@@ -21,12 +21,13 @@ export class OutboxRepository {
 
   async claimPendingBatch(batchSize = 10) {
     const limit = Math.max(1, Math.min(50, Number(batchSize) || 10))
+    const now = new Date()
     return this.db.$transaction(async (tx) => {
       const candidates = await tx.$queryRaw`
         SELECT "id"
         FROM "OutboxJob"
         WHERE "status" = 'PENDING'
-          AND "runAt" <= NOW()
+          AND "runAt" <= ${now}
         ORDER BY "runAt" ASC, "createdAt" ASC
         LIMIT ${limit}
         FOR UPDATE SKIP LOCKED
@@ -35,7 +36,6 @@ export class OutboxRepository {
       const ids = candidates.map((row) => row.id)
       if (ids.length === 0) return []
 
-      const now = new Date()
       await tx.outboxJob.updateMany({
         where: { id: { in: ids } },
         data: {
