@@ -10,10 +10,13 @@ import {
   LogOut,
   ChevronDown,
   ShieldCheck,
+  Sun,
+  Moon,
 } from 'lucide-react'
 
 import { supabase } from '../../../services/supabase'
 import { api } from '../../../lib/api'
+import { useTheme } from '../../../hooks/useTheme'
 
 export default function Topbar({
   user,
@@ -22,6 +25,7 @@ export default function Topbar({
   onOpenNotifications,
 }) {
   const navigate = useNavigate()
+  const { isDark, toggleTheme } = useTheme()
 
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false)
   const [isLangMenuOpen, setIsLangMenuOpen] = useState(false)
@@ -156,6 +160,20 @@ export default function Topbar({
             </div>
           )}
         </div>
+
+        {/* Theme Toggle */}
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+          className="w-9 h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-[var(--text-primary)] flex items-center justify-center transition-colors shadow-2xs cursor-pointer"
+        >
+          {isDark ? (
+            <Sun className="w-4 h-4 stroke-[1.8]" />
+          ) : (
+            <Moon className="w-4 h-4 stroke-[1.8]" />
+          )}
+        </button>
 
         {/* Notification Bell */}
         <button
