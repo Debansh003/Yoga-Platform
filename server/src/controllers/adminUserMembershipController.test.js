@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   createAdminMembershipGrantHandler,
+  createAdminMembershipRevokeHandler,
+  getAdminUserMemberships,
   grantAdminMembership,
 } from './adminUserMembershipController.js'
 import prisma from '../config/prisma.js'
@@ -78,6 +80,77 @@ function createResponse() {
 
 function callGrantHandler(req, res, database) {
   return createAdminMembershipGrantHandler(database)(req, res, () => {})
+}
+
+function createRevokeDatabase({
+  user = { id: 'student-1', email: 'student@example.com', role: 'STUDENT', deletedAt: null },
+  failEvent = false,
+  subscription = {
+    id: 'subscription-1',
+    userId: 'student-1',
+    planId: 'plan-1',
+    status: 'ACTIVE',
+    currentPeriodStart: new Date(Date.now() - 1000),
+    currentPeriodEnd: new Date(Date.now() + 60_000),
+    cancelAtPeriodEnd: false,
+    plan: { id: 'plan-1', name: 'Monthly', type: 'SUBSCRIPTION' },
+  },
+} = {}) {
+  const state = { subscription: structuredClone(subscription), events: [] }
+  const tx = {
+    user: { findUnique: async () => user },
+    subscription: {
+      findFirst: async ({ where }) => state.subscription?.id === where.id && state.subscription.userId === where.userId
+        ? structuredClone(state.subscription)
+        : null,
+      findMany: async () => state.subscription ? [structuredClone(state.subscription)] : [],
+      updateMany: async ({ where, data }) => {
+        const current = state.subscription
+        if (!current || current.id !== where.id || current.userId !== where.userId ||
+          !where.status.in.includes(current.status) || current.currentPeriodEnd <= where.currentPeriodEnd.gt) {
+          return { count: 0 }
+        }
+        Object.assign(current, data)
+        return { count: 1 }
+      },
+    },
+    subscriptionEvent: {
+      create: async ({ data }) => {
+        if (failEvent) throw new Error('synthetic event write failure')
+        state.events.push(data)
+        return data
+      },
+    },
+  }
+  const database = {
+    user: tx.user,
+    subscription: tx.subscription,
+    $transaction: async (callback, options) => {
+      assert.equal(options.isolationLevel, 'Serializable')
+      const snapshot = structuredClone(state)
+      try {
+        return await callback(tx)
+      } catch (error) {
+        state.subscription = snapshot.subscription
+        state.events = snapshot.events
+        throw error
+      }
+    },
+  }
+  return { database, state }
+}
+
+function createRevokeRequest(overrides = {}) {
+  return {
+    params: { id: 'student-1', subscriptionId: 'subscription-1' },
+    dbUser: { id: 'admin-1' },
+    body: { reason: 'Membership revoked at student request.' },
+    ...overrides,
+  }
+}
+
+function callRevokeHandler(req, res, database) {
+  return createAdminMembershipRevokeHandler(database)(req, res)
 }
 
 test('grants an active manual membership and records its reason and administrator', async () => {
@@ -236,4 +309,128 @@ test('membership endpoint returns an active complimentary subscription first', a
   assert.equal(response.body.subscription.id, 'subscription-1')
   assert.equal(response.body.status, 'ACTIVE')
   assert.equal(response.body.subscription.plan.name, 'Monthly')
+})
+
+test('admin revokes an active student membership and records the cancellation event atomically', async () => {
+  const { database, state } = createRevokeDatabase()
+  const response = createResponse()
+
+  await callRevokeHandler(createRevokeRequest(), response, database)
+
+  assert.equal(response.statusCode, 200)
+  assert.equal(response.body.success, true)
+  assert.equal(response.body.subscription.status, 'CANCELLED')
+  assert.equal(response.body.subscription.eligibleForRevocation, false)
+  assert.equal(state.subscription.status, 'CANCELLED')
+  assert.equal(state.subscription.cancelAtPeriodEnd, false)
+  assert.ok(state.subscription.cancelledAt instanceof Date)
+  assert.equal(state.events.length, 1)
+  assert.equal(state.events[0].type, 'CANCELLED')
+  assert.equal(state.events[0].paymentId, null)
+  assert.equal(state.events[0].metadata.administeredBy, 'admin-1')
+})
+
+test('subscription update rolls back when the cancellation event write fails', async () => {
+  const { database, state } = createRevokeDatabase({ failEvent: true })
+  const response = createResponse()
+  const originalConsoleError = console.error
+  console.error = () => {}
+  try {
+    await callRevokeHandler(createRevokeRequest(), response, database)
+  } finally {
+    console.error = originalConsoleError
+  }
+  assert.equal(response.statusCode, 500)
+  assert.equal(state.subscription.status, 'ACTIVE')
+  assert.equal(state.subscription.cancelledAt, undefined)
+  assert.equal(state.events.length, 0)
+})
+
+test('rejects unknown student and invalid subscription IDs', async (t) => {
+  await t.test('unknown student', async () => {
+    const { database, state } = createRevokeDatabase({ user: null })
+    const response = createResponse()
+    await callRevokeHandler(createRevokeRequest(), response, database)
+    assert.equal(response.statusCode, 404)
+    assert.equal(state.subscription.status, 'ACTIVE')
+  })
+  await t.test('missing subscription ID', async () => {
+    const { database } = createRevokeDatabase()
+    const response = createResponse()
+    await callRevokeHandler(createRevokeRequest({ params: { id: 'student-1' } }), response, database)
+    assert.equal(response.statusCode, 400)
+  })
+  await t.test('unknown subscription ID', async () => {
+    const { database } = createRevokeDatabase()
+    const response = createResponse()
+    await callRevokeHandler(
+      createRevokeRequest({ params: { id: 'student-1', subscriptionId: 'unknown-subscription' } }),
+      response,
+      database,
+    )
+    assert.equal(response.statusCode, 404)
+  })
+})
+
+test('rejects a membership that does not belong to the selected student', async () => {
+  const { database, state } = createRevokeDatabase({
+    subscription: { ...createRevokeDatabase().state.subscription, userId: 'student-2' },
+  })
+  const response = createResponse()
+  await callRevokeHandler(createRevokeRequest(), response, database)
+  assert.equal(response.statusCode, 404)
+  assert.equal(state.subscription.status, 'ACTIVE')
+  assert.equal(state.events.length, 0)
+})
+
+test('rejects cancelled and expired memberships without changing history', async (t) => {
+  for (const [label, patch] of [
+    ['cancelled', { status: 'CANCELLED' }],
+    ['expired', { currentPeriodEnd: new Date(Date.now() - 1000) }],
+  ]) {
+    await t.test(label, async () => {
+      const original = createRevokeDatabase().state.subscription
+      const { database, state } = createRevokeDatabase({ subscription: { ...original, ...patch } })
+      const response = createResponse()
+      await callRevokeHandler(createRevokeRequest(), response, database)
+      assert.equal(response.statusCode, 409)
+      assert.equal(state.events.length, 0)
+    })
+  }
+})
+
+test('student membership listing includes active and historical statuses without payment details', async () => {
+  const { database } = createRevokeDatabase()
+  const response = createResponse()
+  await getAdminUserMemberships({ params: { id: 'student-1' } }, response, database)
+  assert.equal(response.statusCode, 200)
+  assert.equal(response.body.memberships[0].eligibleForRevocation, true)
+  assert.equal(response.body.memberships[0].plan.name, 'Monthly')
+  assert.equal('paymentId' in response.body.memberships[0], false)
+})
+
+test('revoked subscription is no longer returned as active membership access', async () => {
+  const { database, state } = createRevokeDatabase()
+  const response = createResponse()
+  await callRevokeHandler(createRevokeRequest(), response, database)
+
+  const subscriptionResponse = createResponse()
+  const user = { id: 'student-1', email: 'student@example.com', name: 'Student' }
+  await getMySubscription({ dbUser: user }, subscriptionResponse, {
+    subscription: {
+      findFirst: async ({ where }) => where.status
+        ? null
+        : {
+            ...state.subscription,
+            plan: { name: 'Monthly', type: 'SUBSCRIPTION', interval: 'MONTH', priceInr: 1000 },
+          },
+      findMany: async () => [{
+        ...state.subscription,
+        plan: { name: 'Monthly', type: 'SUBSCRIPTION', interval: 'MONTH', priceInr: 1000 },
+      }],
+    },
+  })
+  assert.equal(subscriptionResponse.statusCode, 200)
+  assert.equal(subscriptionResponse.body.status, 'CANCELLED')
+  assert.equal(subscriptionResponse.body.subscription.status, 'CANCELLED')
 })
