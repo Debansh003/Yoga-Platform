@@ -1,226 +1,176 @@
-
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Activity, Eye, X, RefreshCw, AlertCircle } from 'lucide-react'
+import {
+  Check,
+  Copy,
+  Eye,
+  FileText,
+  RefreshCw,
+  Search,
+} from 'lucide-react'
 import { api } from '../../lib/api'
+import Modal from '../../components/ui/Modal'
+import {
+  Button,
+  LoadState,
+  Page,
+  Panel,
+} from './components/AdminUI'
 
 function formatUTC(value) {
   if (!value) return '—'
-
   const date = new Date(value)
-
   if (Number.isNaN(date.getTime())) return 'Invalid date'
-
   return date.toISOString().replace('T', ' ').slice(0, 19)
-}
-
-function MetadataViewer({ value, onClose }) {
-  if (!value) return null
-
-  let formatted
-
-  try {
-    formatted = JSON.stringify(value, null, 2)
-  } catch {
-    formatted = String(value)
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-      <div className="w-full max-w-2xl max-h-[85vh] bg-white rounded-2xl shadow-xl flex flex-col overflow-hidden">
-        <div className="flex items-center justify-between p-5 border-b border-gray-100">
-          <div>
-            <h2 className="font-serif text-lg font-bold text-[#233D32]">
-              Metadata Payload
-            </h2>
-            <p className="text-xs text-gray-500 mt-1">
-              Audit record details
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close metadata viewer"
-            className="p-2 rounded-lg hover:bg-gray-100"
-          >
-            <X className="w-5 h-5 text-gray-500" />
-          </button>
-        </div>
-
-        <pre className="p-5 overflow-auto text-xs leading-relaxed font-mono text-gray-700 bg-gray-50 whitespace-pre-wrap break-words">
-          {formatted}
-        </pre>
-      </div>
-    </div>
-  )
 }
 
 export default function Audit() {
   const [selectedMetadata, setSelectedMetadata] = useState(null)
+  const [copied, setCopied] = useState(false)
+  const [query, setQuery] = useState('')
 
-  const {
-    data,
-    isLoading,
-    isError,
-    error,
-    refetch,
-    isFetching,
-  } = useQuery({
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['admin-audit-logs'],
-    queryFn: async () => {
-      return api.get('/api/admin/audit')
-    },
+    queryFn: () => api.get('/api/admin/audit'),
     refetchInterval: 30000,
   })
 
   const auditLogs = data?.auditLogs || []
+  const filteredLogs = auditLogs.filter((log) => {
+    const haystack = `${log.action || ''} ${log.entity || ''} ${log.entityId || ''} ${log.actor?.name || ''} ${log.actor?.email || ''}`.toLowerCase()
+    return haystack.includes(query.trim().toLowerCase())
+  })
+
+  async function copyMetadata() {
+    if (!selectedMetadata) return
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(selectedMetadata, null, 2))
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1800)
+    } catch {
+      // Clipboard blocked
+    }
+  }
 
   return (
-    <div className="space-y-6">
-
-      {/* Heading */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-[#E9E2D0]/60">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-serif font-bold text-[#233D32]">
-            Platform Audit Trail & Security Ledger
-          </h1>
-
-          <p className="text-xs sm:text-sm text-[#292D2A]/70 font-light pt-1">
-            Tamper-evident record of role assignments, privilege escalations, and administrative mutations.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => refetch()}
-          disabled={isFetching}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-[#E9E2D0] bg-white text-xs font-semibold text-[#233D32] hover:bg-gray-50 disabled:opacity-50"
-        >
-          <RefreshCw
-            className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`}
-          />
+    <Page
+      eyebrow="SECURITY LEDGER"
+      title="Audit Trail"
+      description="Tamper-evident ledger of role assignments, instructor approvals, refunds, and administrative mutations."
+      icon={FileText}
+      actions={
+        <Button variant="secondary" size="sm" onClick={() => refetch()} disabled={isFetching}>
+          <RefreshCw size={14} className={isFetching ? 'animate-spin' : ''} />
           Refresh
-        </button>
-      </div>
-
-      {/* Loading */}
-      {isLoading && (
-        <div className="p-6 bg-white rounded-2xl border border-gray-200 text-sm text-gray-500">
-          Loading audit records...
-        </div>
-      )}
-
-      {/* Error */}
-      {isError && (
-        <div className="p-5 bg-red-50 border border-red-200 rounded-2xl">
-          <div className="flex items-center gap-2 text-sm font-semibold text-red-700">
-            <AlertCircle className="w-4 h-4" />
-            Unable to load audit records
+        </Button>
+      }
+    >
+      <Panel
+        title="Immutable audit records"
+        description="Auto-refreshes every 30 seconds."
+        icon={FileText}
+        actions={
+          <div className="relative">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-subtle" />
+            <input
+              aria-label="Filter audit logs"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Filter action, entity, or actor…"
+              className="h-9 rounded-xl border border-border-subtle bg-canvas/70 pl-8 pr-3 text-xs text-text placeholder:text-text-subtle outline-none focus:border-primary"
+            />
           </div>
+        }
+      >
+        <LoadState
+          loading={isLoading}
+          error={isError ? error?.message : ''}
+          empty={!isLoading && !isError && filteredLogs.length === 0}
+          emptyText="No audit log entries match your filter."
+          onRetry={() => refetch()}
+        />
 
-          <p className="text-xs text-red-600 mt-2">
-            {error?.message}
-          </p>
-
-          <button
-            type="button"
-            onClick={() => refetch()}
-            className="mt-3 text-xs font-semibold text-red-700 underline"
-          >
-            Try again
-          </button>
-        </div>
-      )}
-
-      {/* Audit table */}
-      {!isLoading && !isError && (
-        <div className="bg-white rounded-3xl border border-[#E9E2D0] shadow-sm overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm min-w-[850px]">
-
-              <thead className="bg-[#F8F7F2] border-b border-[#E9E2D0] text-[11px] font-semibold text-[#292D2A]/60 uppercase tracking-wider">
-                <tr>
-                  <th className="py-3.5 px-6">Timestamp (UTC)</th>
-                  <th className="py-3.5 px-6">Action</th>
-                  <th className="py-3.5 px-6">Target Entity</th>
-                  <th className="py-3.5 px-6">Initiating Actor</th>
-                  <th className="py-3.5 px-6">Metadata Payload</th>
+        {!isLoading && !isError && filteredLogs.length > 0 && (
+          <div className="overflow-x-auto -mx-5 sm:-mx-6">
+            <table className="w-full text-left text-xs min-w-[850px]">
+              <thead>
+                <tr className="border-b border-border-hairline text-[11px] font-semibold text-text-subtle uppercase tracking-wider">
+                  <th className="py-3 px-6">Timestamp (UTC)</th>
+                  <th className="py-3 px-4">Action</th>
+                  <th className="py-3 px-4">Target Entity</th>
+                  <th className="py-3 px-4">Actor</th>
+                  <th className="py-3 px-6 text-right">Payload</th>
                 </tr>
               </thead>
-
-              <tbody className="divide-y divide-[#E9E2D0]/60">
-
-                {auditLogs.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="py-12 text-center text-xs text-[#292D2A]/60 italic">
-                      <Activity className="w-6 h-6 mx-auto mb-2 text-[#6B8F71] opacity-50" />
-                      No audit records recorded yet. Any administrative change will appear here automatically.
+              <tbody className="divide-y divide-border-hairline">
+                {filteredLogs.map((log) => (
+                  <tr key={log.id} className="hover:bg-elevated/50 transition-colors font-mono">
+                    <td className="py-3.5 px-6 text-muted whitespace-nowrap">
+                      {formatUTC(log.createdAt)}
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <span className="px-2 py-0.5 rounded-md bg-amber-tint text-amber border border-amber/25 font-semibold">
+                        {log.action}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-4 font-semibold text-text">
+                      {log.entity}{' '}
+                      {log.entityId ? `(#${log.entityId.slice(0, 8)})` : ''}
+                    </td>
+                    <td className="py-3.5 px-4 font-sans">
+                      {log.actor ? (
+                        <div>
+                          <p className="font-semibold text-text">{log.actor.name}</p>
+                          <p className="text-[11px] font-mono text-muted">{log.actor.email}</p>
+                        </div>
+                      ) : (
+                        <span className="text-muted">System Bootstrapper</span>
+                      )}
+                    </td>
+                    <td className="py-3.5 px-6 text-right font-sans">
+                      {log.metadata ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => {
+                            setCopied(false)
+                            setSelectedMetadata(log.metadata)
+                          }}
+                        >
+                          <Eye size={13} /> Inspect
+                        </Button>
+                      ) : (
+                        <span className="text-text-subtle">—</span>
+                      )}
                     </td>
                   </tr>
-                ) : (
-                  auditLogs.map((log) => (
-                    <tr
-                      key={log.id}
-                      className="hover:bg-[#F4F7F4]/30 transition-colors font-mono text-xs"
-                    >
-                      <td className="py-4 px-6 text-[#292D2A]/70 whitespace-nowrap">
-                        {formatUTC(log.createdAt)}
-                      </td>
-
-                      <td className="py-4 px-6">
-                        <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
-                          {log.action}
-                        </span>
-                      </td>
-
-                      <td className="py-4 px-6 font-semibold text-[#233D32]">
-                        {log.entity}{' '}
-                        {log.entityId
-                          ? `(#${log.entityId.slice(0, 8)})`
-                          : ''}
-                      </td>
-
-                      <td className="py-4 px-6 text-[#292D2A]/80 font-sans">
-                        {log.actor
-                          ? `${log.actor.name} (${log.actor.email})`
-                          : 'System Bootstrapper'}
-                      </td>
-
-                      <td className="py-4 px-6">
-                        {log.metadata ? (
-                          <button
-                            type="button"
-                            onClick={() => setSelectedMetadata(log.metadata)}
-                            className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#6B8F71] hover:underline"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                            View payload
-                          </button>
-                        ) : (
-                          <span className="text-gray-400">—</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))
-                )}
-
+                ))}
               </tbody>
             </table>
           </div>
+        )}
+      </Panel>
 
-          <div className="px-6 py-3 border-t border-[#E9E2D0] bg-[#F8F7F2] text-[11px] text-gray-500">
-            Showing the latest {auditLogs.length} audit records (maximum 50).
+      <Modal
+        isOpen={Boolean(selectedMetadata)}
+        onClose={() => setSelectedMetadata(null)}
+        title="Audit Metadata Payload"
+      >
+        {selectedMetadata && (
+          <div className="space-y-4">
+            <div className="flex justify-end">
+              <Button type="button" variant="secondary" size="sm" onClick={copyMetadata}>
+                {copied ? <Check size={14} /> : <Copy size={14} />}
+                {copied ? 'Copied JSON' : 'Copy JSON'}
+              </Button>
+            </div>
+            <pre className="max-h-96 overflow-auto p-4 rounded-2xl bg-[#0E1512] text-[#E8EFE9] font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words">
+              {JSON.stringify(selectedMetadata, null, 2)}
+            </pre>
           </div>
-        </div>
-      )}
-
-      {selectedMetadata !== null && (
-        <MetadataViewer
-          value={selectedMetadata}
-          onClose={() => setSelectedMetadata(null)}
-        />
-      )}
-    </div>
+        )}
+      </Modal>
+    </Page>
   )
 }

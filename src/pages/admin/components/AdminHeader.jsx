@@ -1,35 +1,60 @@
-
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import {
+  AlertTriangle,
   Bell,
-  ShieldCheck,
+  ChevronDown,
+  ChevronRight,
   Clock,
+  Info,
+  Leaf,
   LogOut,
+  Moon,
+  Search,
+  ShieldCheck,
+  Sun,
 } from 'lucide-react'
 import { supabase } from '../../../services/supabase'
-import { useNavigate } from 'react-router-dom'
+import { useTheme } from '../../../hooks/useTheme'
 
 export function AdminHeader({
   adminEmail,
   adminName,
   role,
   subRole = 'SUPER_ADMIN',
+  currentSectionLabel = 'Executive Metrics',
+  alerts = [],
+  onOpenJump,
 }) {
   const navigate = useNavigate()
+  const { isDark, toggleTheme } = useTheme()
 
-  // Original idle countdown: 15 minutes.
   const [idleSeconds, setIdleSeconds] = useState(900)
   const [isAlertsOpen, setIsAlertsOpen] = useState(false)
+  const [isUserMenuOpen, setIsUserMenuOpen] = useState(false)
   const [isLoggingOut, setIsLoggingOut] = useState(false)
 
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setIdleSeconds((previous) =>
-        previous > 0 ? previous - 1 : 0
-      )
-    }, 1000)
+  const alertsRef = useRef(null)
+  const userMenuRef = useRef(null)
 
-    return () => clearInterval(timer)
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setIdleSeconds((previous) => (previous > 0 ? previous - 1 : 0))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
+    const handleOutside = (event) => {
+      if (alertsRef.current && !alertsRef.current.contains(event.target)) {
+        setIsAlertsOpen(false)
+      }
+      if (userMenuRef.current && !userMenuRef.current.contains(event.target)) {
+        setIsUserMenuOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handleOutside)
+    return () => document.removeEventListener('mousedown', handleOutside)
   }, [])
 
   const resetIdleTimer = () => {
@@ -39,11 +64,8 @@ export function AdminHeader({
   const handleLogout = async () => {
     try {
       setIsLoggingOut(true)
-
       const { error } = await supabase.auth.signOut()
-
       if (error) throw error
-
       navigate('/admin/login', { replace: true })
     } catch (error) {
       console.error('Error signing out:', error)
@@ -55,144 +77,212 @@ export function AdminHeader({
   const minutes = Math.floor(idleSeconds / 60)
   const seconds = idleSeconds % 60
 
-  // Vite exposes client-side environment variables through import.meta.env.
   const razorpayKey = import.meta.env.VITE_RAZORPAY_KEY_ID || ''
-  const isTestMode =
-    razorpayKey.startsWith('rzp_test_') || import.meta.env.DEV
+  const isTestMode = razorpayKey.startsWith('rzp_test_') || import.meta.env.DEV
+  const initial = adminName?.[0]?.toUpperCase() || adminEmail?.[0]?.toUpperCase() || 'A'
+  const firstName = adminName?.split(' ')[0] || 'Admin'
+  const hasActionableAlerts = alerts.some(
+    (item) => item.type === 'warning' || item.type === 'critical',
+  )
 
   return (
-    <header className="h-16 border-b border-[#E9E2D0] dark:border-gray-800 bg-white/95 dark:bg-gray-900/95 backdrop-blur-md px-4 sm:px-6 flex items-center justify-between sticky top-0 z-20">
+    <header className="sticky top-0 z-20 h-16 w-full border-b border-border-hairline bg-surface/85 backdrop-blur-md px-4 sm:px-6 flex items-center justify-between gap-3 select-none shrink-0">
+      {/* Left: Brand mobile link + Environment + Quick Jump */}
+      <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0 max-w-xl">
+        <Link
+          to="/admin"
+          className="md:hidden w-8 h-8 rounded-full bg-primary-tint text-sage-tint-icon flex items-center justify-center shrink-0"
+          aria-label="ZenFlow Admin Home"
+        >
+          <Leaf className="w-4 h-4" />
+        </Link>
 
-      {/* Left: Context and environment */}
-      <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-        <h2 className="text-sm sm:text-base font-serif font-bold text-[#233D32] dark:text-white whitespace-nowrap">
-          Admin Console
-        </h2>
+        <button
+          type="button"
+          onClick={onOpenJump}
+          className="flex-1 h-9 px-3.5 rounded-xl border border-border-subtle bg-canvas hover:bg-elevated text-muted flex items-center justify-between text-xs sm:text-sm transition-all shadow-2xs group cursor-pointer min-w-0 max-w-sm"
+        >
+          <span className="flex items-center gap-2 truncate">
+            <Search className="w-4 h-4 text-text-subtle group-hover:text-text shrink-0" />
+            <span className="truncate">Jump to ({currentSectionLabel})…</span>
+          </span>
+          <kbd className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-surface border border-border-subtle rounded-md">
+            ⌘K
+          </kbd>
+        </button>
 
-        {/* Environment badge */}
         {isTestMode ? (
-          <span className="text-[9px] sm:text-[10px] uppercase tracking-wider px-2.5 py-0.5 rounded-full font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+          <span className="hidden sm:inline-flex items-center rounded-full border border-amber/30 bg-amber-tint px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber shrink-0">
             TEST MODE
           </span>
         ) : (
-          <span className="text-[9px] sm:text-[10px] uppercase tracking-wider px-2.5 py-0.5 rounded-full font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
+          <span className="hidden sm:inline-flex items-center rounded-full border border-primary/30 bg-primary-tint px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary shrink-0">
             PRODUCTION
           </span>
         )}
 
-        {/* Sub-role */}
-        <span className="hidden md:inline-block text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#233D32] text-white font-bold">
+        <span className="hidden lg:inline-flex items-center gap-1 rounded-full bg-elevated border border-border px-2.5 py-0.5 text-[10px] font-mono font-bold text-text shrink-0">
+          <ShieldCheck className="w-3 h-3 text-primary" />
           {subRole || role}
-        </span>
-
-        {/* Original visual MFA indicator */}
-        <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">
-          <ShieldCheck className="w-3 h-3" />
-          <span>MFA Active</span>
         </span>
       </div>
 
-      {/* Right: Countdown, alerts and admin information */}
-      <div className="flex items-center gap-2 sm:gap-4">
-
-        {/* Idle countdown */}
-        <div className="hidden lg:flex items-center gap-2 px-3 py-1 rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-xs">
-          <Clock className="w-3.5 h-3.5 text-gray-500" />
-
-          <span className="text-gray-600 dark:text-gray-300 font-mono text-[11px]">
-            Timeout: {String(minutes).padStart(2, '0')}:
-            {String(seconds).padStart(2, '0')}
+      {/* Right: Idle timer, Theme toggle, Live alerts, Profile dropdown */}
+      <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+        <div className="hidden xl:flex items-center gap-2 px-3 h-9 rounded-xl bg-canvas border border-border-subtle text-xs">
+          <Clock className="w-3.5 h-3.5 text-muted" />
+          <span className="text-muted font-mono text-[11px]">
+            {String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}
           </span>
-
           <button
             type="button"
             onClick={resetIdleTimer}
-            title="Reset displayed countdown"
-            className="text-[#6B8F71] hover:underline font-semibold text-[11px] ml-1"
+            title="Reset displayed idle countdown"
+            className="text-primary hover:underline font-semibold text-[11px] cursor-pointer"
           >
-            Stay Signed In
+            Reset
           </button>
         </div>
 
-        {/* Operational alerts */}
-        <div className="relative">
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+          className="w-9 h-9 rounded-xl border border-border-subtle bg-surface hover:bg-elevated text-text flex items-center justify-center transition-colors shadow-2xs cursor-pointer"
+        >
+          {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+        </button>
+
+        {/* Live Operational Alerts */}
+        <div className="relative" ref={alertsRef}>
           <button
             type="button"
             onClick={() => setIsAlertsOpen((previous) => !previous)}
-            className="p-2 rounded-xl text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 relative"
             aria-label="Operational alerts"
             aria-expanded={isAlertsOpen}
+            className="relative w-9 h-9 rounded-xl border border-border-subtle bg-surface hover:bg-elevated text-text flex items-center justify-center transition-colors shadow-2xs cursor-pointer"
           >
-            <Bell className="w-4 h-4" />
-
-            <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-rose-500 animate-ping" />
-            <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-rose-500" />
+            <Bell className="w-4 h-4 stroke-[1.8]" />
+            {hasActionableAlerts && (
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber ring-2 ring-surface animate-pulse" />
+            )}
           </button>
 
           {isAlertsOpen && (
-            <div
-              className="absolute right-0 top-full mt-2 w-72 sm:w-80 bg-white dark:bg-gray-900 rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-800 p-4 space-y-3 z-50 text-xs"
-              onClick={() => setIsAlertsOpen(false)}
-            >
-              <div className="flex items-center justify-between pb-2 border-b border-gray-100 dark:border-gray-800 font-bold">
-                <span>Operational Alerts (3)</span>
-                <span className="text-[10px] text-gray-400">
-                  Real-time
+            <div className="absolute right-0 mt-1.5 w-80 rounded-2xl border border-border-subtle bg-surface shadow-xl p-4 space-y-3 z-50 text-xs">
+              <div className="flex items-center justify-between pb-2 border-b border-border-hairline">
+                <span className="font-heading text-sm font-semibold text-text">
+                  Operational Alerts ({alerts.length})
+                </span>
+                <span className="text-[10px] font-semibold text-primary uppercase tracking-wider">
+                  Live telemetry
                 </span>
               </div>
 
-              <div className="space-y-2">
-                <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60">
-                  <p className="font-semibold text-amber-900 dark:text-amber-200">
-                    2 Instructor Applications Pending
-                  </p>
-
-                  <p className="text-[11px] text-amber-700/80 dark:text-amber-300/80 mt-0.5">
-                    Review background and certifications in Instructor Queue.
-                  </p>
+              {alerts.length ? (
+                <div className="space-y-2">
+                  {alerts.map((alert) => {
+                    const isWarn = alert.type === 'warning' || alert.type === 'critical'
+                    const Icon = isWarn ? AlertTriangle : Info
+                    return (
+                      <Link
+                        key={alert.id || alert.title}
+                        to={alert.href || '/admin'}
+                        onClick={() => setIsAlertsOpen(false)}
+                        className={`block rounded-xl border p-3 transition-colors ${
+                          isWarn
+                            ? 'border-amber/30 bg-amber-tint/70 hover:bg-amber-tint'
+                            : 'border-border-hairline bg-canvas/70 hover:bg-elevated'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="flex items-center gap-1.5 font-semibold text-text">
+                            <Icon
+                              size={14}
+                              className={isWarn ? 'text-amber shrink-0' : 'text-primary shrink-0'}
+                            />
+                            {alert.title}
+                          </span>
+                          <ChevronRight size={14} className="text-muted shrink-0" />
+                        </div>
+                        <p className="mt-1 text-[11px] text-muted leading-relaxed">
+                          {alert.description}
+                        </p>
+                      </Link>
+                    )
+                  })}
                 </div>
-
-                <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/60">
-                  <p className="font-semibold text-emerald-900 dark:text-emerald-200">
-                    Database & Video Rooms Healthy
-                  </p>
-
-                  <p className="text-[11px] text-emerald-700/80 dark:text-emerald-300/80 mt-0.5">
-                    All webhooks responding within 120ms SLA.
-                  </p>
-                </div>
-              </div>
+              ) : (
+                <p className="py-4 text-center text-muted">
+                  All monitored subsystems report normal status.
+                </p>
+              )}
             </div>
           )}
         </div>
 
-        {/* Administrator details */}
-        <div className="text-right hidden sm:block">
-          <p className="text-xs font-bold text-[#233D32] dark:text-white truncate max-w-[150px]">
-            {adminName}
-          </p>
+        {/* Desktop Profile Dropdown */}
+        <div className="relative hidden md:block" ref={userMenuRef}>
+          <button
+            type="button"
+            onClick={() => setIsUserMenuOpen((prev) => !prev)}
+            className="flex items-center gap-2 p-1 pl-1.5 pr-2.5 rounded-xl border border-border-subtle bg-surface hover:bg-elevated transition-colors shadow-2xs cursor-pointer"
+          >
+            <div className="w-7 h-7 rounded-lg bg-primary-tint text-sage-tint-icon font-bold text-xs flex items-center justify-center">
+              {initial}
+            </div>
+            <span className="hidden lg:inline text-xs font-semibold text-text max-w-[120px] truncate">
+              {firstName}
+            </span>
+            <ChevronDown className="w-3 h-3 text-text-subtle" />
+          </button>
 
-          <p className="text-[10px] text-gray-500 font-mono truncate max-w-[150px]">
-            {adminEmail}
-          </p>
-        </div>
-
-        {/* Converted LogoutButton */}
-        <button
-          type="button"
-          onClick={handleLogout}
-          disabled={isLoggingOut}
-          className="inline-flex items-center justify-center gap-2 border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-60 text-xs py-1.5 px-3 rounded-lg transition-colors"
-        >
-          {isLoggingOut ? (
-            <span>Signing out...</span>
-          ) : (
-            <>
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Log Out</span>
-            </>
+          {isUserMenuOpen && (
+            <div className="absolute right-0 mt-1.5 w-60 rounded-2xl border border-border-subtle bg-surface shadow-xl py-2 z-50">
+              <div className="px-4 py-2.5 border-b border-border-hairline">
+                <p className="text-sm font-semibold text-text truncate">{adminName || 'Administrator'}</p>
+                <p className="text-xs text-muted truncate font-mono">{adminEmail}</p>
+                <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-primary-tint px-2 py-0.5 text-[10px] font-semibold text-primary">
+                  {role || 'ADMIN'}
+                </span>
+              </div>
+              <div className="py-1">
+                <Link
+                  to="/admin/audit"
+                  onClick={() => setIsUserMenuOpen(false)}
+                  className="block px-4 py-2 text-xs font-medium text-text hover:bg-elevated"
+                >
+                  Security Audit Ledger
+                </Link>
+                <Link
+                  to="/admin/health"
+                  onClick={() => setIsUserMenuOpen(false)}
+                  className="block px-4 py-2 text-xs font-medium text-text hover:bg-elevated"
+                >
+                  Webhook Telemetry
+                </Link>
+                <Link
+                  to="/dashboard"
+                  onClick={() => setIsUserMenuOpen(false)}
+                  className="block px-4 py-2 text-xs font-medium text-text hover:bg-elevated"
+                >
+                  Open Student Portal
+                </Link>
+              </div>
+              <div className="border-t border-border-hairline pt-1">
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  disabled={isLoggingOut}
+                  className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-rose hover:bg-rose-tint/50 cursor-pointer"
+                >
+                  <LogOut size={15} />
+                  {isLoggingOut ? 'Signing out…' : 'Sign Out'}
+                </button>
+              </div>
+            </div>
           )}
-        </button>
+        </div>
       </div>
     </header>
   )

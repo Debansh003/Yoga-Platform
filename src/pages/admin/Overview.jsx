@@ -1,174 +1,50 @@
-
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { Link, useOutletContext } from 'react-router-dom'
 import {
-  DollarSign,
-  Users,
-  UserPlus,
-  RefreshCw,
-  Percent,
+  Activity,
+  AlertTriangle,
+  ArrowRight,
+  BookOpen,
   Calendar,
-  Radio,
+  CheckCircle2,
+  CreditCard,
   FileText,
-  HelpCircle,
-  ChevronRight,
+  GraduationCap,
+  Info,
+  LayoutDashboard,
+  RefreshCw,
+  ShieldCheck,
   TrendingUp,
   UserCheck,
+  UserPlus,
+  Users,
+  Wallet,
 } from 'lucide-react'
-import { Link } from 'react-router-dom'
 import { api } from '../../lib/api'
-
-const metrics = [
-  {
-    key: 'totalUsers',
-    label: 'Total Users',
-    description: 'All platform accounts',
-    tooltip: 'Current non-deleted and deleted user account records.',
-    icon: Users,
-  },
-  {
-    key: 'activeStudents',
-    label: 'Active Students',
-    description: 'Student accounts',
-    tooltip: 'Users with STUDENT role and no deletedAt value.',
-    icon: UserPlus,
-  },
-  {
-    key: 'approvedInstructors',
-    label: 'Approved Instructors',
-    description: 'Active teaching accounts',
-    tooltip: 'Instructor profiles with APPROVED status and isActive=true.',
-    icon: UserCheck,
-  },
-  {
-    key: 'activeClasses',
-    label: 'Active Classes',
-    description: 'Enabled class series',
-    tooltip: 'YogaClass records with isActive=true.',
-    icon: Calendar,
-  },
-  {
-    key: 'mrr',
-    label: 'MRR',
-    description: 'Monthly Recurring Revenue',
-    tooltip: 'Monthly-normalized recurring plan prices for ACTIVE subscriptions. TRIALING subscriptions are not counted.',
-    currency: true,
-    icon: RefreshCw,
-  },
-  {
-    key: 'activeMembers',
-    label: 'Active Members',
-    description: 'Practitioners with active access',
-    tooltip: 'Total practitioners with active paid or trialing memberships.',
-    icon: Users,
-  },
-  {
-    key: 'newSignups',
-    label: 'New Signups',
-    description: 'Account registrations this month',
-    tooltip: 'Newly registered accounts in the selected period.',
-    icon: UserPlus,
-  },
-  {
-    key: 'trialConversion',
-    label: 'Trial Conversion',
-    description: 'Trials transitioning to paid plans',
-    tooltip: 'Trials that became paid divided by trials ended in the period.',
-    icon: TrendingUp,
-  },
-  {
-    key: 'monthlyChurn',
-    label: 'Monthly Churn',
-    description: 'Well below SaaS benchmark (5%)',
-    tooltip: 'Subscriptions cancelled or expired divided by active subscriptions at the start.',
-    icon: Percent,
-  },
-  {
-    key: 'arpu',
-    label: 'ARPU',
-    description: 'Blended average per active student',
-    tooltip: 'Average Revenue Per User across the active cohort.',
-    icon: DollarSign,
-  },
-  {
-    key: 'attendanceRate',
-    label: 'Attendance Rate',
-    description: 'Actual attendee show rate',
-    tooltip: 'Attendance rate across scheduled sessions.',
-    icon: Calendar,
-  },
-  {
-    key: 'classFillRate',
-    label: 'Class Fill Rate',
-    description: 'Studio seat capacity utilization',
-    tooltip: 'Booked seats divided by capacity across sessions.',
-    icon: Radio,
-  },
-]
-
-function formatCurrency(value) {
-  if (value == null) return 'Unavailable'
-  return new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
-    maximumFractionDigits: 0,
-  }).format(Number(value) || 0)
-}
-
-function MetricCard({ metric, kpis }) {
-  const Icon = metric.icon
-  const value = kpis[metric.key]
-  const change = kpis[`${metric.key}Change`]
-  const displayValue = value == null
-    ? 'Unavailable'
-    : metric.currency
-      ? formatCurrency(value)
-      : value
-
-  return (
-    <div className="p-5 rounded-2xl bg-white border border-[#E9E2D0] shadow-sm space-y-2 hover:border-[#6B8F71] transition-all">
-      <div className="flex items-center justify-between gap-2 text-xs text-gray-500">
-        <div className="flex items-center gap-2">
-          <Icon className="w-4 h-4 text-[#6B8F71]" />
-          <span className="font-bold uppercase tracking-wider">{metric.label}</span>
-          <span title={metric.tooltip} className="cursor-help">
-            <HelpCircle className="w-3.5 h-3.5 text-gray-400" />
-          </span>
-        </div>
-
-        {change && (
-          <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
-            {change}
-          </span>
-        )}
-      </div>
-
-      <p className="font-serif text-2xl sm:text-3xl font-bold text-[#233D32]">
-        {displayValue}
-      </p>
-
-      <p className="text-[11px] text-gray-400">{metric.description}</p>
-    </div>
-  )
-}
+import {
+  Button,
+  FilterTabs,
+  LoadState,
+  Metric,
+  Page,
+  Panel,
+  StatusBadge,
+} from './components/AdminUI'
+import { formatAdminDate, formatInr } from './components/adminUtils'
 
 export default function Overview() {
+  const outletContext = useOutletContext() || {}
+  const admin = outletContext.admin || null
   const [period, setPeriod] = useState('30d')
-  const periodBadge = period === '7d' ? '7D' : period === 'year' ? 'YTD' : '30D'
-  const signupDescription =
-    period === '7d'
-      ? 'Account registrations in the last 7 days'
-      : period === 'year'
-        ? 'Account registrations year to date'
-        : 'Account registrations in the last 30 days'
 
-  const { data, isLoading, isError, error, refetch } = useQuery({
+  const periodBadge = period === '7d' ? '7D' : period === 'year' ? 'YTD' : '30D'
+  const periodPhrase =
+    period === '7d' ? 'last 7 days' : period === 'year' ? 'year to date' : 'last 30 days'
+
+  const { data, isLoading, isFetching, isError, error, refetch } = useQuery({
     queryKey: ['admin-kpis-overview', period],
-    queryFn: async () => {
-      return api.get(
-        `/api/admin/metrics/overview?period=${encodeURIComponent(period)}`
-      )
-    },
+    queryFn: () => api.get(`/api/admin/metrics/overview?period=${encodeURIComponent(period)}`),
   })
 
   const kpis = data?.kpis || {}
@@ -176,100 +52,270 @@ export default function Overview() {
   const auditLogs = data?.recentAuditLogs || []
   const funnel = data?.funnel || null
 
+  const firstName = admin?.name?.split(' ')[0] || 'Administrator'
+
+  const metricCards = [
+    {
+      label: 'Total Users',
+      value: isLoading ? '…' : kpis.totalUsers ?? '—',
+      detail: 'All registered accounts',
+      icon: Users,
+      tone: 'sage',
+      to: '/admin/users',
+    },
+    {
+      label: 'Active Students',
+      value: isLoading ? '…' : kpis.activeStudents ?? '—',
+      detail: 'Non-deleted STUDENT accounts',
+      icon: UserPlus,
+      tone: 'teal',
+      to: '/admin/users',
+    },
+    {
+      label: 'Approved Instructors',
+      value: isLoading ? '…' : kpis.approvedInstructors ?? '—',
+      detail: 'Active certified teachers',
+      icon: UserCheck,
+      tone: 'sage',
+      to: '/admin/instructor-applications',
+    },
+    {
+      label: 'Pending Instructors',
+      value: isLoading ? '…' : kpis.pendingApplications ?? 0,
+      detail: 'Awaiting credential review',
+      icon: GraduationCap,
+      tone: (kpis.pendingApplications || 0) > 0 ? 'amber' : 'teal',
+      to: '/admin/instructor-applications',
+    },
+    {
+      label: 'Active Classes',
+      value: isLoading ? '…' : kpis.activeClasses ?? '—',
+      detail: 'Published curriculum series',
+      icon: BookOpen,
+      tone: 'sage',
+      to: '/admin/classes',
+    },
+    {
+      label: 'Upcoming Sessions',
+      value: isLoading ? '…' : kpis.upcomingSessions ?? 0,
+      detail: 'Scheduled future classes',
+      icon: Calendar,
+      tone: 'teal',
+      to: '/admin/classes',
+    },
+    {
+      label: 'New Signups',
+      value: isLoading ? '…' : kpis.newSignups ?? 0,
+      detail: `Registrations (${periodPhrase})`,
+      icon: TrendingUp,
+      tone: 'sage',
+      to: '/admin/users',
+    },
+    {
+      label: 'Period Bookings',
+      value: isLoading ? '…' : kpis.periodBookings ?? 0,
+      detail: `Bookings created (${periodPhrase})`,
+      icon: Activity,
+      tone: 'amber',
+      to: '/admin/payments',
+    },
+  ]
+
   return (
-    <div className="space-y-8">
-
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-serif font-bold text-[#233D32]">
-            Executive Metrics & Operations
-          </h1>
-          <p className="text-sm text-gray-500 mt-1">
-            Comprehensive platform telemetry: financial performance, member acquisition funnels, studio utilization, and active alerts.
-          </p>
-        </div>
-
-        <select
-          value={period}
-          onChange={(event) => setPeriod(event.target.value)}
-          className="text-xs px-3 py-2 rounded-xl border border-[#E9E2D0] bg-white font-semibold"
-        >
-          <option value="7d">Last 7 Days</option>
-          <option value="30d">Last 30 Days</option>
-          <option value="year">Year to Date (YTD)</option>
-        </select>
-      </div>
-
-      {isLoading && (
-        <p className="text-sm text-gray-500">Loading dashboard metrics...</p>
-      )}
-
-      {isError && (
-        <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700">
-          <p className="font-semibold">Unable to load live dashboard data.</p>
-          <p className="mt-1">{error.message}</p>
-          <button onClick={() => refetch()} className="underline mt-2">
-            Retry
-          </button>
-        </div>
-      )}
-
-      {/* Nine original KPI cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {metrics.map((metric) => (
-          <MetricCard
-            key={metric.key}
-            metric={
-              metric.key === 'newSignups'
-                ? { ...metric, description: signupDescription }
-                : metric
-            }
-            kpis={kpis}
+    <Page
+      eyebrow="EXECUTIVE TELEMETRY"
+      title={`Studio Command, ${firstName}.`}
+      description="Monitor real-time platform revenue, practitioner onboarding funnels, instructor approvals, and gateway health."
+      icon={LayoutDashboard}
+      actions={
+        <>
+          <FilterTabs
+            value={period}
+            onChange={setPeriod}
+            options={[
+              { value: '7d', label: '7D' },
+              { value: '30d', label: '30D' },
+              { value: 'year', label: 'YTD' },
+            ]}
           />
-        ))}
+          <Button variant="secondary" size="sm" onClick={() => refetch()} disabled={isFetching}>
+            <RefreshCw size={14} className={isFetching ? 'animate-spin' : ''} />
+            Refresh
+          </Button>
+        </>
+      }
+    >
+      {isError && (
+        <LoadState loading={false} error={error?.message} onRetry={() => refetch()} />
+      )}
 
-        <div className="p-5 rounded-2xl bg-gradient-to-br from-[#233D32] to-[#172922] text-white shadow-sm space-y-2">
-          <div className="flex items-center justify-between text-xs text-white/70">
-            <span className="font-bold uppercase tracking-wider">
-              Net Platform Revenue
-            </span>
-            <span className="text-[10px] font-bold bg-[#6B8F71] px-2 py-0.5 rounded-full">
-              {periodBadge}
-            </span>
+      {/* Executive Hero Spotlight + Operational Alerts (5-col Student/Instructor pattern) */}
+      <section className="grid grid-cols-1 xl:grid-cols-5 gap-6">
+        <div className="xl:col-span-3 relative overflow-hidden rounded-[22px] bg-[#344C3B] text-white p-6 sm:p-8 flex flex-col justify-between shadow-sm">
+          <div className="absolute -right-12 -top-16 w-72 h-72 rounded-full bg-white/5 blur-2xl pointer-events-none" />
+          <div className="absolute -left-10 -bottom-20 w-56 h-56 rounded-full bg-[#C5D9C1]/10 blur-2xl pointer-events-none" />
+
+          <div className="relative space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.22em] text-[#C5D9C1] uppercase">
+                <Wallet size={13} />
+                NET PLATFORM REVENUE
+              </span>
+              <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold tracking-wider">
+                {periodBadge}
+              </span>
+            </div>
+
+            <div>
+              <p className="font-heading text-3xl sm:text-4xl font-semibold tracking-tight">
+                {isLoading ? '…' : formatInr(kpis.totalRevenue)}
+              </p>
+              <p className="text-xs sm:text-sm text-white/75 mt-1">
+                Collected payments net of processed refunds ({periodPhrase}).
+              </p>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3 pt-2 border-t border-white/15">
+              <div>
+                <p className="text-[11px] uppercase tracking-wider text-white/65">MRR</p>
+                <p className="font-heading text-lg sm:text-xl font-semibold mt-0.5">
+                  {isLoading ? '…' : formatInr(kpis.mrr)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] uppercase tracking-wider text-white/65">Active Members</p>
+                <p className="font-heading text-lg sm:text-xl font-semibold mt-0.5">
+                  {isLoading ? '…' : kpis.activeMembers ?? 0}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] uppercase tracking-wider text-white/65">ARPU</p>
+                <p className="font-heading text-lg sm:text-xl font-semibold mt-0.5">
+                  {isLoading ? '…' : kpis.arpu || '—'}
+                </p>
+              </div>
+            </div>
           </div>
-          <p className="font-serif text-2xl sm:text-3xl font-bold">
-            {formatCurrency(kpis.totalRevenue)}
-          </p>
-          <p className="text-[11px] text-white/70">
-            Recurring + Class pack invoices
-          </p>
+
+          <div className="relative mt-6 flex flex-wrap items-center gap-3">
+            <Link
+              to="/admin/payments"
+              className="inline-flex items-center gap-2 rounded-[14px] bg-white px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#29352F] hover:bg-[#FAF6ED] transition-colors"
+            >
+              <CreditCard size={15} />
+              Payments &amp; Refunds
+            </Link>
+            <Link
+              to="/admin/plans"
+              className="inline-flex items-center gap-2 rounded-[14px] border border-white/25 bg-white/10 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-white/20 transition-colors"
+            >
+              Manage Plans
+              <ArrowRight size={15} />
+            </Link>
+          </div>
         </div>
-      </div>
 
-      {/* Acquisition funnel and operational alerts */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Live Operational Alerts */}
+        <div className="xl:col-span-2 bg-surface rounded-[22px] border border-border p-6 flex flex-col justify-between shadow-sm dark:shadow-none">
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <p className="text-[11px] font-bold tracking-[0.2em] text-primary uppercase">
+                OPERATIONAL ALERTS
+              </p>
+              <StatusBadge
+                status={
+                  alerts.some((a) => a.type === 'critical')
+                    ? 'CRITICAL'
+                    : alerts.some((a) => a.type === 'warning')
+                      ? 'WARNING'
+                      : 'HEALTHY'
+                }
+              />
+            </div>
 
-        <section className="lg:col-span-2 p-6 rounded-3xl bg-white border border-[#E9E2D0] space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-gray-100">
-            <h2 className="font-serif font-bold text-base text-[#233D32]">
-              Practitioner Acquisition Funnel
-            </h2>
-            <span className="text-xs text-gray-500">
-              {funnel?.medianCompletionSec != null
-                ? `Median completion: ${funnel.medianCompletionSec}s`
-                : 'Live Activation Funnel'}
-            </span>
+            {isLoading ? (
+              <p className="text-xs text-muted py-4">Checking live telemetry alerts…</p>
+            ) : alerts.length ? (
+              <div className="space-y-3">
+                {alerts.map((alert) => {
+                  const isWarn = alert.type === 'warning' || alert.type === 'critical'
+                  const Icon = isWarn ? AlertTriangle : alert.type === 'success' ? CheckCircle2 : Info
+                  return (
+                    <Link
+                      key={alert.id || alert.title}
+                      to={alert.href || '/admin'}
+                      className={`block rounded-2xl border p-3.5 transition-all hover:-translate-y-0.5 ${
+                        isWarn
+                          ? 'border-amber/30 bg-amber-tint/60'
+                          : 'border-border-hairline bg-canvas/60 hover:border-primary/40'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs font-semibold text-text">
+                        <span className="flex items-center gap-2">
+                          <Icon size={15} className={isWarn ? 'text-amber' : 'text-primary'} />
+                          {alert.title}
+                        </span>
+                        <ArrowRight size={14} className="text-muted" />
+                      </div>
+                      <p className="mt-1.5 text-[11px] text-muted leading-relaxed">
+                        {alert.description}
+                      </p>
+                    </Link>
+                  )
+                })}
+              </div>
+            ) : (
+              <p className="text-xs text-muted py-4">No active operational alerts.</p>
+            )}
           </div>
 
+          <Link
+            to="/admin/health"
+            className="mt-5 flex items-center justify-center gap-2 w-full py-3 rounded-[14px] bg-primary-tint text-primary font-semibold text-sm hover:opacity-90 transition-opacity"
+          >
+            Inspect Webhook Telemetry
+            <ArrowRight size={16} />
+          </Link>
+        </div>
+      </section>
+
+      {/* Interactive Platform KPI Strip */}
+      <section className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="font-heading text-lg font-semibold text-text">
+            Platform Health &amp; Growth
+          </h2>
+          <span className="text-xs text-muted">Click any card to inspect records</span>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
+          {metricCards.map((card) => (
+            <Metric key={card.label} {...card} />
+          ))}
+        </div>
+      </section>
+
+      {/* Practitioner Acquisition Funnel + Recent Audit Trail */}
+      <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <Panel
+          className="lg:col-span-2"
+          title="Practitioner Acquisition Funnel"
+          description={
+            funnel?.medianCompletionSec != null
+              ? `Median onboarding completion: ${funnel.medianCompletionSec}s`
+              : `Onboarding and first-booking conversion (${periodPhrase}).`
+          }
+          icon={TrendingUp}
+        >
           {funnel ? (
-            <div className="space-y-5">
+            <div className="space-y-6">
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 {[
                   { label: 'Onboarding Started', value: funnel.onboardingStarted },
                   { label: 'Quiz Completed', value: funnel.onboardingCompleted },
                   { label: 'Quiz Skipped', value: funnel.onboardingSkipped },
                   { label: 'Trials Started', value: funnel.trialStarted },
-                  { label: 'First-Booking Shown', value: funnel.firstBookingShown },
+                  { label: 'First Booking Shown', value: funnel.firstBookingShown },
                   { label: 'First Booking Made', value: funnel.firstBookingMade },
                 ].map((stage) => {
                   const pct =
@@ -279,14 +325,16 @@ export default function Overview() {
                   return (
                     <div
                       key={stage.label}
-                      className="p-3.5 rounded-2xl bg-[#FAF6ED]/70 border border-[#E9E2D0]"
+                      className="rounded-2xl border border-border-hairline bg-canvas/60 p-3.5"
                     >
-                      <p className="text-[11px] font-semibold text-gray-500">{stage.label}</p>
-                      <div className="flex items-baseline justify-between mt-1">
-                        <span className="font-serif text-xl font-bold text-[#233D32]">
+                      <p className="text-[11px] font-semibold text-muted">{stage.label}</p>
+                      <div className="flex items-baseline justify-between mt-1.5">
+                        <span className="font-heading text-xl font-semibold text-text">
                           {stage.value}
                         </span>
-                        <span className="text-[11px] font-semibold text-[#47664A]">{pct}%</span>
+                        <span className="rounded-full bg-primary-tint px-2 py-0.5 text-[11px] font-bold text-primary">
+                          {pct}%
+                        </span>
                       </div>
                     </div>
                   )
@@ -294,11 +342,11 @@ export default function Overview() {
               </div>
 
               {funnel.steps?.length > 0 && (
-                <div className="space-y-2">
-                  <p className="text-xs font-bold uppercase tracking-wider text-gray-500">
-                    Per-Step Completion & Drop-Off
+                <div className="space-y-3 pt-2 border-t border-border-hairline">
+                  <p className="text-xs font-bold uppercase tracking-wider text-muted">
+                    Per-step completion &amp; drop-off
                   </p>
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
                     {funnel.steps.map((step) => {
                       const widthPct =
                         funnel.onboardingStarted > 0
@@ -307,16 +355,16 @@ export default function Overview() {
                       return (
                         <div key={step.stepId} className="space-y-1">
                           <div className="flex items-center justify-between text-xs">
-                            <span className="font-medium capitalize text-gray-700">
+                            <span className="font-medium capitalize text-text">
                               {step.stepId.replaceAll('_', ' ')}
                             </span>
-                            <span className="text-gray-500">
+                            <span className="text-muted">
                               {step.count} completed · {step.dropOffPercent}% drop-off
                             </span>
                           </div>
-                          <div className="h-2 rounded-full bg-gray-100 overflow-hidden">
+                          <div className="h-2 rounded-full bg-elevated overflow-hidden">
                             <div
-                              className="h-full rounded-full bg-[#47664A]"
+                              className="h-full rounded-full bg-primary transition-all"
                               style={{ width: `${widthPct}%` }}
                             />
                           </div>
@@ -328,106 +376,106 @@ export default function Overview() {
               )}
             </div>
           ) : (
-            <p className="text-sm text-gray-500">Waiting for live metrics.</p>
+            <p className="text-sm text-muted py-4">Waiting for live funnel events.</p>
           )}
-        </section>
+        </Panel>
 
-        <section className="p-6 rounded-3xl bg-white border border-[#E9E2D0] space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-serif font-bold text-base text-[#233D32]">
-              Operational Alerts
-            </h2>
-            <span className="w-2 h-2 rounded-full bg-amber-500" />
-          </div>
-
-          <div className="space-y-3">
-            {alerts.map((alert) => (
-              <div
-                key={alert.id || alert.title}
-                className={`p-3.5 rounded-2xl border space-y-1 ${
-                  alert.type === 'critical' || alert.type === 'warning'
-                    ? 'bg-amber-50 border-amber-200'
-                    : alert.type === 'success'
-                      ? 'bg-emerald-50 border-emerald-200'
-                      : 'bg-blue-50 border-blue-200'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2 text-xs font-bold">
-                  <span>{alert.title}</span>
-                  <span className="text-[10px]">{alert.status || alert.type}</span>
-                </div>
-
-                <p className="text-[11px] text-gray-600">
-                  {alert.description}
-                </p>
-
-                {alert.href && (
-                  <Link
-                    to={alert.href}
-                    className="inline-flex items-center gap-1 text-[11px] font-bold underline mt-1"
-                  >
-                    {alert.action || 'View details'}
-                    <ChevronRight className="w-3 h-3" />
-                  </Link>
-                )}
-              </div>
-            ))}
-          </div>
-        </section>
-      </div>
-
-      {/* Recent administrative audit trail */}
-      <section className="p-6 rounded-3xl bg-white border border-[#E9E2D0] shadow-sm space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <FileText className="w-4 h-4 text-[#6B8F71]" />
-            <h2 className="font-serif font-bold text-base text-[#233D32]">
-              Recent Administrative Audit Trail
-            </h2>
-          </div>
-
-          <Link
-            to="/admin/audit"
-            className="text-xs font-semibold text-[#6B8F71] hover:underline"
-          >
-            View Immutable Logs
-          </Link>
-        </div>
-
-        {auditLogs.length === 0 ? (
-          <p className="text-xs text-gray-500 py-3">
-            No audit log entries are available.
-          </p>
-        ) : (
-          <div className="divide-y divide-gray-100 text-xs">
-            {auditLogs.map((log) => (
-              <div
-                key={log.id}
-                className="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
-              >
-                <div className="flex items-center gap-3">
-                  <span className="px-2 py-0.5 rounded-md font-mono text-[10px] font-bold bg-gray-100">
-                    {log.action}
-                  </span>
-                  <span className="font-medium text-gray-900">
-                    {log.entity} target modified
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-4 text-gray-400 text-[11px]">
-                  <span>By {log.actorEmail}</span>
-                  <span>
-                    {new Date(log.timestamp).toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+        <Panel
+          title="Recent Audit Trail"
+          description="Latest administrative state changes."
+          icon={FileText}
+          actions={
+            <Link
+              to="/admin/audit"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+            >
+              All logs <ArrowRight size={14} />
+            </Link>
+          }
+        >
+          {auditLogs.length === 0 ? (
+            <p className="text-xs text-muted py-6 text-center">
+              No administrative audit entries recorded yet.
+            </p>
+          ) : (
+            <ul className="divide-y divide-border-hairline">
+              {auditLogs.map((log) => (
+                <li key={log.id} className="py-3 first:pt-0 last:pb-0 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="rounded-md bg-amber-tint px-2 py-0.5 font-mono text-[10px] font-bold text-amber">
+                      {log.action}
+                    </span>
+                    <span className="text-[11px] text-text-subtle">
+                      {formatAdminDate(log.timestamp, true)}
+                    </span>
+                  </div>
+                  <p className="text-xs font-medium text-text">
+                    {log.entity} updated by <span className="font-mono text-muted">{log.actorEmail}</span>
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
       </section>
-    </div>
+
+      {/* Quick Admin Actions */}
+      <section className="space-y-4">
+        <h2 className="font-heading text-lg font-semibold text-text">Quick Administration</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 sm:gap-5">
+          {[
+            {
+              title: 'Instructor Queue',
+              description: 'Review applications, credentials, and approvals.',
+              icon: GraduationCap,
+              to: '/admin/instructor-applications',
+              tone: 'bg-amber-tint text-amber',
+            },
+            {
+              title: 'Users & Memberships',
+              description: 'Manage RBAC roles, status, and complimentary grants.',
+              icon: Users,
+              to: '/admin/users',
+              tone: 'bg-primary-tint text-primary',
+            },
+            {
+              title: 'Payments & Refunds',
+              description: 'Audit Razorpay transactions, exports, and refunds.',
+              icon: ShieldCheck,
+              to: '/admin/payments',
+              tone: 'bg-teal-tint text-teal',
+            },
+            {
+              title: 'System Webhooks',
+              description: 'Inspect webhook health and replay failed events.',
+              icon: Activity,
+              to: '/admin/health',
+              tone: 'bg-primary-tint text-primary',
+            },
+          ].map((item) => {
+            const Icon = item.icon
+            return (
+              <Link
+                key={item.title}
+                to={item.to}
+                className="group bg-surface border border-border rounded-[20px] p-5 hover:border-primary/50 hover:-translate-y-0.5 transition-all shadow-sm dark:shadow-none"
+              >
+                <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${item.tone}`}>
+                  <Icon size={19} />
+                </div>
+                <h3 className="font-semibold text-sm text-text mt-4 flex items-center justify-between">
+                  {item.title}
+                  <ArrowRight
+                    size={15}
+                    className="text-text-subtle group-hover:text-primary group-hover:translate-x-0.5 transition-all"
+                  />
+                </h3>
+                <p className="text-xs text-muted mt-1 leading-relaxed">{item.description}</p>
+              </Link>
+            )
+          })}
+        </div>
+      </section>
+    </Page>
   )
 }
