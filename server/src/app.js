@@ -3,6 +3,7 @@ import cors from 'cors'
 import helmet from 'helmet'
 import pinoHttp from 'pino-http'
 import prisma from './config/prisma.js'
+import { logger, REDACT_PATHS } from './lib/logger.js'
 import publicRoutes from './routes/publicRoutes.js'
 import studentRoutes from './routes/studentRoutes.js'
 import instructorRoutes from './routes/instructorRoutes.js'
@@ -32,10 +33,11 @@ app.use(cors({
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Authorization', 'Content-Type', 'x-admin-bootstrap-token', 'x-razorpay-signature', 'x-razorpay-event-id'],
+  allowedHeaders: ['Authorization', 'Content-Type', 'If-Match', 'x-admin-bootstrap-token', 'x-razorpay-signature', 'x-razorpay-event-id'],
 }))
 app.use(pinoHttp({
-  redact: ['req.headers.authorization', 'req.headers.cookie', 'req.headers["x-razorpay-signature"]'],
+  logger,
+  redact: { paths: REDACT_PATHS, censor: '[REDACTED]' },
 }))
 
 // Razorpay signs the exact raw request bytes. This route MUST be registered
