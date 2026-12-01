@@ -21,7 +21,12 @@ function createDatabase({ user = { id: 'student-1', email: 'student@example.com'
     user: { findUnique: async () => user },
     plan: { findUnique: async () => plan },
     subscription: {
-      findFirst: async () => activeSubscription,
+      findFirst: async ({ where }) => {
+        assert.equal(where.userId, 'student-1')
+        assert.deepEqual(where.status.in, ['ACTIVE', 'TRIALING'])
+        assert.ok(where.currentPeriodEnd.gt instanceof Date)
+        return activeSubscription
+      },
       create: async ({ data, include }) => {
         const created = {
           id: 'subscription-1',
@@ -157,6 +162,73 @@ function callMembershipLookup(req, res, database) {
   return createAdminUserMembershipsHandler(database)(req, res, () => {})
 }
 
+function createMembershipWorkflowDatabase() {
+  const user = { id: 'student-1', email: 'student@example.com', role: 'STUDENT', deletedAt: null }
+  const plan = { id: 'plan-1', name: 'Monthly', type: 'SUBSCRIPTION', isActive: true, credits: 8 }
+  const state = {
+    subscriptions: [{
+      id: 'subscription-1',
+      userId: user.id,
+      planId: plan.id,
+      status: 'ACTIVE',
+      currentPeriodStart: new Date(Date.now() - 60_000),
+      currentPeriodEnd: new Date(Date.now() + 60_000),
+      cancelAtPeriodEnd: false,
+      cancelledAt: null,
+      plan: { id: plan.id, name: plan.name, type: plan.type },
+    }],
+    events: [],
+  }
+  const tx = {
+    user: { findUnique: async () => user },
+    plan: { findUnique: async () => plan },
+    subscription: {
+      findFirst: async ({ where }) => {
+        if (where.id) {
+          return state.subscriptions.find((item) => item.id === where.id && item.userId === where.userId) || null
+        }
+        return state.subscriptions.find((item) =>
+          where.status.in.includes(item.status) && item.userId === where.userId &&
+          item.currentPeriodEnd > where.currentPeriodEnd.gt
+        ) || null
+      },
+      updateMany: async ({ where, data }) => {
+        const subscription = state.subscriptions.find((item) =>
+          item.id === where.id && item.userId === where.userId &&
+          where.status.in.includes(item.status) && item.currentPeriodEnd > where.currentPeriodEnd.gt
+        )
+        if (!subscription) return { count: 0 }
+        Object.assign(subscription, data)
+        return { count: 1 }
+      },
+      create: async ({ data, include }) => {
+        const created = {
+          id: `subscription-${state.subscriptions.length + 1}`,
+          ...data,
+          plan: { ...plan, ...include.plan.select },
+        }
+        state.subscriptions.push(created)
+        return created
+      },
+    },
+    subscriptionEvent: {
+      create: async ({ data }) => {
+        state.events.push(data)
+        return data
+      },
+    },
+  }
+  return {
+    state,
+    database: {
+      $transaction: async (callback, options) => {
+        assert.equal(options.isolationLevel, 'Serializable')
+        return callback(tx)
+      },
+    },
+  }
+}
+
 test('grants an active manual membership and records its reason and administrator', async () => {
   const { database, state } = createDatabase()
   const response = createResponse()
@@ -211,6 +283,37 @@ test('does not create another subscription when the student already has an activ
   assert.match(response.body.error, /already has an active membership/)
   assert.equal(state.subscriptions.length, 0)
   assert.equal(state.events.length, 0)
+})
+
+test('active membership can be revoked and replaced without treating CANCELLED as active', async () => {
+  const { database, state } = createMembershipWorkflowDatabase()
+  const revokeResponse = createResponse()
+  await callRevokeHandler(createRevokeRequest(), revokeResponse, database)
+
+  assert.equal(revokeResponse.statusCode, 200)
+  assert.equal(state.subscriptions[0].status, 'CANCELLED')
+  assert.equal(state.events[0].type, 'CANCELLED')
+
+  const grantResponse = createResponse()
+  await callGrantHandler(createRequest(), grantResponse, database)
+
+  assert.equal(grantResponse.statusCode, 201)
+  assert.equal(state.subscriptions.length, 2)
+  assert.deepEqual(state.subscriptions.map(({ status }) => status), ['CANCELLED', 'ACTIVE'])
+  assert.equal(state.events[1].type, 'CREATED')
+})
+
+test('an existing TRIALING membership blocks a duplicate grant', async () => {
+  const { database, state } = createDatabase({
+    activeSubscription: { id: 'existing-trial', status: 'TRIALING' },
+  })
+  const response = createResponse()
+
+  await callGrantHandler(createRequest(), response, database)
+
+  assert.equal(response.statusCode, 409)
+  assert.match(response.body.error, /already has an active membership/)
+  assert.equal(state.subscriptions.length, 0)
 })
 
 test('rejects unknown and inactive plans without writing records', async (t) => {

@@ -33,3 +33,11 @@ export function slugifyText(value) {
     .replace(/^-+|-+$/g, '')
     .slice(0, 80)
 }
+
+export function reportMembershipActionFailure(error, action, setNotification, toast) {
+  const message = error?.message || `Unable to ${action} membership.`
+  setNotification({ type: 'error', text: message })
+  const pastTense = action === 'grant' ? 'granted' : 'revoked'
+  toast.error(`Membership not ${pastTense}`, message)
+  return message
+}

@@ -28,7 +28,7 @@ import {
   StatusBadge,
   TextAreaField,
 } from './components/AdminUI'
-import { formatAdminDate } from './components/adminUtils'
+import { formatAdminDate, reportMembershipActionFailure } from './components/adminUtils'
 
 const ROLES = {
   ADMIN: 'ADMIN',
@@ -144,12 +144,10 @@ export default function Users() {
       const msg = `Granted ${result.subscription.plan.name} to ${result.user.email} for ${grantDurationDays} days.`
       setNotification({ type: 'success', text: msg })
       toast.success('Membership granted', msg)
-      await refetch()
+      await Promise.all([refetch(), studentMembershipsQuery.refetch()])
     } catch (err) {
-      setNotification({
-        type: 'error',
-        text: err.message || 'Unable to grant membership.',
-      })
+      reportMembershipActionFailure(err, 'grant', setNotification, toast)
+      if (err.status === 409) await studentMembershipsQuery.refetch()
     } finally {
       setGranting(false)
     }
@@ -163,17 +161,18 @@ export default function Users() {
     }
     try {
       setRevoking(true)
+      setNotification(null)
       const result = await api.post(
         `/api/admin/users/${grantUser.id}/memberships/${revokeTarget.id}/revoke`,
         { reason: revokeReason },
       )
       setRevokeTarget(null)
       setRevokeReason('')
+      setNotification(null)
       toast.success('Membership revoked', `${result.subscription.plan.name} access was removed for ${result.user.email}.`)
       await Promise.all([studentMembershipsQuery.refetch(), refetch()])
     } catch (err) {
-      setNotification({ type: 'error', text: err.message || 'Unable to revoke membership.' })
-      toast.error('Membership not revoked', err.message || 'Unable to revoke membership.')
+      reportMembershipActionFailure(err, 'revoke', setNotification, toast)
       setRevokeTarget(null)
     } finally {
       setRevoking(false)
