@@ -116,7 +116,7 @@ export async function getInstructorSessionAttendance(req, res) {
     }
 
     // Deliberately select only the student information the instructor needs.
-    // Do not expose student email, phone, or payment details.
+    // Do not expose student email, phone, payment details, or raw limitations text.
     const bookings = await prisma.booking.findMany({
       where: {
         sessionId,
@@ -129,6 +129,7 @@ export async function getInstructorSessionAttendance(req, res) {
             name: true,
             image: true,
             experienceLevel: true,
+            injuries: true,
           },
         },
         attendance: true,
@@ -149,6 +150,7 @@ export async function getInstructorSessionAttendance(req, res) {
         name: booking.user.name,
         avatar: booking.user.image,
         experienceLevel: booking.user.experienceLevel || 'BEGINNER',
+        hasPracticeAccommodations: Boolean(booking.user.injuries),
         attendanceId: booking.attendance?.id || null,
         // SCHEDULED is a display-only fallback; it is not an AttendanceStatus enum value.
         attendanceStatus: booking.attendance?.status || 'SCHEDULED',
