@@ -1,7 +1,8 @@
 
 import { useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
+import { USER_STATE_QUERY_KEY } from '../hooks/useUserState'
 import {
   CalendarDays,
   Clock,
@@ -17,6 +18,7 @@ import { api } from '../lib/api'
 const EMPTY_LIST = Object.freeze([])
 
 function Schedule() {
+  const queryClient = useQueryClient()
   const [selectedStyle, setSelectedStyle] = useState('ALL')
   const [selectedLevel, setSelectedLevel] = useState('ALL')
   const [selectedDuration, setSelectedDuration] = useState('ALL')
@@ -84,7 +86,10 @@ function Schedule() {
       setNotice(result.waitlisted
         ? `You are on the waitlist${result.position ? ` at position ${result.position}` : ''}.`
         : 'Your booking is confirmed.')
-      await sessionQuery.refetch()
+      await Promise.all([
+        sessionQuery.refetch(),
+        queryClient.invalidateQueries({ queryKey: USER_STATE_QUERY_KEY }),
+      ])
     } catch (bookingError) {
       setError(bookingError.message || 'Unable to book this session.')
     } finally {

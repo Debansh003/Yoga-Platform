@@ -106,7 +106,10 @@ function Membership() {
   )
 
   async function refreshMembership() {
-    await queryClient.invalidateQueries({ queryKey: ['student-membership'] })
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['student-membership'] }),
+      queryClient.invalidateQueries({ queryKey: ['user-state'] }),
+    ])
   }
 
   async function startCheckout(plan) {
