@@ -33,7 +33,6 @@ async function loop() {
   } finally {
     if (!shuttingDown) {
       timer = setTimeout(loop, POLL_INTERVAL_MS)
-      timer.unref()
     }
   }
 }
