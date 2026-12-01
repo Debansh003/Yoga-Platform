@@ -8,9 +8,10 @@ async function getSessionToken() {
   return session?.access_token || null
 }
 
-export async function apiRequest(path, options = {}) {
-  const { responseType, ...fetchOptions } = options
-  const token = await getSessionToken()
+async function performFetch(path, options, token) {
+  const { responseType, ...restOptions } = options
+  const fetchOptions = { ...restOptions }
+  delete fetchOptions._retried
   const headers = new Headers(fetchOptions.headers || {})
 
   if (token) {
@@ -42,6 +43,28 @@ export async function apiRequest(path, options = {}) {
     body = contentType.includes('application/json')
       ? await response.json().catch(() => null)
       : await response.text().catch(() => null)
+  }
+
+  return { response, body }
+}
+
+export async function apiRequest(path, options = {}) {
+  const token = await getSessionToken()
+  let { response, body } = await performFetch(path, options, token)
+
+  // Refresh session once on 401 before signing out
+  if (response.status === 401 && !options._retried) {
+    try {
+      const { data, error } = await supabase.auth.refreshSession()
+      const refreshedToken = !error ? data?.session?.access_token : null
+      if (refreshedToken) {
+        const retried = await performFetch(path, { ...options, _retried: true }, refreshedToken)
+        response = retried.response
+        body = retried.body
+      }
+    } catch {
+      // Fall through to 401 handling
+    }
   }
 
   if (!response.ok) {
