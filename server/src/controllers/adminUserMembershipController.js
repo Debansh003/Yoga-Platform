@@ -170,7 +170,7 @@ function sanitizeMembershipDiagnostic(value, studentId, seen = new WeakSet()) {
   ]))
 }
 
-export async function getAdminUserMemberships(req, res, database = prisma) {
+async function handleAdminUserMemberships(req, res, database) {
   const userId = req?.params?.id
   if (typeof userId !== 'string' || !userId.trim()) {
     return res.status(400).json({ error: 'A target student ID is required.' })
@@ -215,6 +215,14 @@ export async function getAdminUserMemberships(req, res, database = prisma) {
     return res.status(500).json({ error: 'Unable to retrieve student memberships.' })
   }
 }
+
+export function createAdminUserMembershipsHandler(prismaClient) {
+  return function getAdminUserMemberships(req, res) {
+    return handleAdminUserMemberships(req, res, prismaClient)
+  }
+}
+
+export const getAdminUserMemberships = createAdminUserMembershipsHandler(prisma)
 
 export function createAdminMembershipRevokeHandler(prismaClient) {
   return async function revokeAdminMembership(req, res) {

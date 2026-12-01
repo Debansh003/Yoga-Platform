@@ -3,7 +3,7 @@ import test from 'node:test'
 import {
   createAdminMembershipGrantHandler,
   createAdminMembershipRevokeHandler,
-  getAdminUserMemberships,
+  createAdminUserMembershipsHandler,
   grantAdminMembership,
 } from './adminUserMembershipController.js'
 import prisma from '../config/prisma.js'
@@ -151,6 +151,10 @@ function createRevokeRequest(overrides = {}) {
 
 function callRevokeHandler(req, res, database) {
   return createAdminMembershipRevokeHandler(database)(req, res)
+}
+
+function callMembershipLookup(req, res, database) {
+  return createAdminUserMembershipsHandler(database)(req, res, () => {})
 }
 
 test('grants an active manual membership and records its reason and administrator', async () => {
@@ -399,10 +403,10 @@ test('rejects cancelled and expired memberships without changing history', async
   }
 })
 
-test('student membership listing includes active and historical statuses without payment details', async () => {
+test('membership endpoint loads the student with its injected Prisma client and ignores Express next', async () => {
   const { database } = createRevokeDatabase()
   const response = createResponse()
-  await getAdminUserMemberships({ params: { id: 'student-1' } }, response, database)
+  await callMembershipLookup({ params: { id: 'student-1' } }, response, database)
   assert.equal(response.statusCode, 200)
   assert.equal(response.body.memberships[0].eligibleForRevocation, true)
   assert.equal(response.body.memberships[0].plan.name, 'Monthly')
@@ -426,7 +430,7 @@ test('membership listing returns the expected empty and historical response shap
   ]) {
     await t.test(label, async () => {
       const response = createResponse()
-      await getAdminUserMemberships({ params: { id: 'student-1' } }, response, {
+      await callMembershipLookup({ params: { id: 'student-1' } }, response, {
         user: { findUnique: async () => user },
         subscription: { findMany: async () => records },
       })
@@ -446,7 +450,7 @@ test('membership listing rejects invalid and non-student targets', async (t) => 
   for (const user of [null, { id: 'instructor-1', email: 'teacher@example.com', role: 'INSTRUCTOR', deletedAt: null }]) {
     await t.test(user ? 'non-student' : 'invalid ID', async () => {
       const response = createResponse()
-      await getAdminUserMemberships({ params: { id: 'bad-or-non-student' } }, response, {
+      await callMembershipLookup({ params: { id: 'bad-or-non-student' } }, response, {
         user: { findUnique: async () => user },
         subscription: { findMany: async () => [] },
       })
@@ -462,7 +466,7 @@ test('membership lookup diagnostics retain the original error safely and identif
   const logs = []
   console.error = (...args) => logs.push(args)
   try {
-    await getAdminUserMemberships({ params: { id: 'student-private-id' } }, response, {
+    await callMembershipLookup({ params: { id: 'student-private-id' } }, response, {
       user: {
         findUnique: async () => ({
           id: 'student-private-id',
