@@ -1,5 +1,15 @@
 import prisma from '../config/prisma.js'
 import { getPaymentProvider } from '../services/paymentProvider.js'
+import { QUIZ_STEP_IDS } from '../modules/onboarding/onboarding.config.js'
+
+function computeMedian(values) {
+  if (!values.length) return null
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = Math.floor(sorted.length / 2)
+  return sorted.length % 2 === 0
+    ? Math.round((sorted[mid - 1] + sorted[mid]) / 2)
+    : sorted[mid]
+}
 
 export async function getAdminMetricsOverview(req, res) {
   try {
@@ -38,6 +48,7 @@ export async function getAdminMetricsOverview(req, res) {
       activeClassCount,
       scheduledSessionCount,
       periodBookingCount,
+      activationEvents,
     ] = await Promise.all([
       prisma.user.count(),
       prisma.user.count({ where: { createdAt: { gte: startDate } } }),
@@ -96,6 +107,10 @@ export async function getAdminMetricsOverview(req, res) {
       prisma.yogaClass.count({ where: { isActive: true } }),
       prisma.classSession.count({ where: { status: 'SCHEDULED', startsAt: { gte: now } } }),
       prisma.booking.count({ where: { createdAt: { gte: startDate } } }),
+      prisma.activationEvent.findMany({
+        where: { createdAt: { gte: startDate } },
+        select: { type: true, dedupeKey: true, metadata: true },
+      }),
     ])
 
     // The original handler fetches this count even though it does not expose it.
@@ -142,6 +157,57 @@ export async function getAdminMetricsOverview(req, res) {
     // Keep the original gateway alert calculation, even though its text is not
     // currently included in the response payload.
     void gatewayStatusText
+
+    const eventCounts = {
+      onboarding_started: 0,
+      onboarding_completed: 0,
+      onboarding_skipped: 0,
+      trial_started: 0,
+      first_booking_shown: 0,
+      first_booking_made: 0,
+      checklist_dismissed: 0,
+    }
+    const stepCounts = Object.fromEntries(QUIZ_STEP_IDS.map((stepId) => [stepId, 0]))
+    const completionDurations = []
+
+    for (const evt of activationEvents) {
+      if (evt.type in eventCounts) {
+        eventCounts[evt.type] += 1
+      }
+      if (evt.type === 'onboarding_step_completed' && evt.dedupeKey in stepCounts) {
+        stepCounts[evt.dedupeKey] += 1
+      }
+      if (
+        evt.type === 'onboarding_completed' &&
+        typeof evt.metadata?.durationSec === 'number'
+      ) {
+        completionDurations.push(evt.metadata.durationSec)
+      }
+    }
+
+    const steps = QUIZ_STEP_IDS.map((stepId, index) => {
+      const count = stepCounts[stepId]
+      const prevCount = index === 0 ? eventCounts.onboarding_started : stepCounts[QUIZ_STEP_IDS[index - 1]]
+      const dropOffPercent =
+        prevCount > 0 ? Math.max(0, Math.round(((prevCount - count) / prevCount) * 100)) : 0
+      return {
+        stepId,
+        count,
+        dropOffPercent,
+      }
+    })
+
+    const funnel = {
+      onboardingStarted: eventCounts.onboarding_started,
+      onboardingCompleted: eventCounts.onboarding_completed,
+      onboardingSkipped: eventCounts.onboarding_skipped,
+      trialStarted: eventCounts.trial_started,
+      firstBookingShown: eventCounts.first_booking_shown,
+      firstBookingMade: eventCounts.first_booking_made,
+      checklistDismissed: eventCounts.checklist_dismissed,
+      medianCompletionSec: computeMedian(completionDurations),
+      steps,
+    }
 
     return res.status(200).json({
       kpis: {
@@ -193,6 +259,7 @@ export async function getAdminMetricsOverview(req, res) {
         actorEmail: log.actor?.email || 'System',
         timestamp: log.createdAt.toISOString(),
       })),
+      funnel,
     })
   } catch (error) {
     console.error('GET /api/admin/metrics/overview error:', error)

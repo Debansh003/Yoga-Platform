@@ -174,6 +174,7 @@ export default function Overview() {
   const kpis = data?.kpis || {}
   const alerts = data?.alerts || []
   const auditLogs = data?.recentAuditLogs || []
+  const funnel = data?.funnel || null
 
   return (
     <div className="space-y-8">
@@ -249,19 +250,83 @@ export default function Overview() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
         <section className="lg:col-span-2 p-6 rounded-3xl bg-white border border-[#E9E2D0] space-y-6">
-          <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-gray-100">
             <h2 className="font-serif font-bold text-base text-[#233D32]">
               Practitioner Acquisition Funnel
             </h2>
-            <span className="text-xs text-gray-400">
-              Monthly Conversion Velocity
+            <span className="text-xs text-gray-500">
+              {funnel?.medianCompletionSec != null
+                ? `Median completion: ${funnel.medianCompletionSec}s`
+                : 'Live Activation Funnel'}
             </span>
           </div>
 
-          {data ? (
-            <p className="text-sm text-gray-500">
-              Live conversion events are not exposed by the current metrics API.
-            </p>
+          {funnel ? (
+            <div className="space-y-5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {[
+                  { label: 'Onboarding Started', value: funnel.onboardingStarted },
+                  { label: 'Quiz Completed', value: funnel.onboardingCompleted },
+                  { label: 'Quiz Skipped', value: funnel.onboardingSkipped },
+                  { label: 'Trials Started', value: funnel.trialStarted },
+                  { label: 'First-Booking Shown', value: funnel.firstBookingShown },
+                  { label: 'First Booking Made', value: funnel.firstBookingMade },
+                ].map((stage) => {
+                  const pct =
+                    funnel.onboardingStarted > 0
+                      ? Math.round((stage.value / funnel.onboardingStarted) * 100)
+                      : 0
+                  return (
+                    <div
+                      key={stage.label}
+                      className="p-3.5 rounded-2xl bg-[#FAF6ED]/70 border border-[#E9E2D0]"
+                    >
+                      <p className="text-[11px] font-semibold text-gray-500">{stage.label}</p>
+                      <div className="flex items-baseline justify-between mt-1">
+                        <span className="font-serif text-xl font-bold text-[#233D32]">
+                          {stage.value}
+                        </span>
+                        <span className="text-[11px] font-semibold text-[#47664A]">{pct}%</span>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+
+              {funnel.steps?.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                    Per-Step Completion & Drop-Off
+                  </p>
+                  <div className="space-y-2">
+                    {funnel.steps.map((step) => {
+                      const widthPct =
+                        funnel.onboardingStarted > 0
+                          ? Math.min(100, Math.round((step.count / funnel.onboardingStarted) * 100))
+                          : 0
+                      return (
+                        <div key={step.stepId} className="space-y-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-medium capitalize text-gray-700">
+                              {step.stepId.replaceAll('_', ' ')}
+                            </span>
+                            <span className="text-gray-500">
+                              {step.count} completed · {step.dropOffPercent}% drop-off
+                            </span>
+                          </div>
+                          <div className="h-2 rounded-full bg-gray-100 overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-[#47664A]"
+                              style={{ width: `${widthPct}%` }}
+                            />
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
           ) : (
             <p className="text-sm text-gray-500">Waiting for live metrics.</p>
           )}
