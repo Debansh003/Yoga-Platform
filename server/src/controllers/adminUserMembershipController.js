@@ -146,12 +146,37 @@ function formatAdminSubscription(subscription, now = new Date()) {
   }
 }
 
+function sanitizeMembershipDiagnostic(value, studentId, seen = new WeakSet()) {
+  if (typeof value === 'string') {
+    let sanitized = value
+      .replace(/\bBearer\s+\S+/gi, 'Bearer [REDACTED]')
+      .replace(/\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?):\/\/[^\s"']+/gi, '[REDACTED_DATABASE_URL]')
+      .replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g, '[REDACTED_EMAIL]')
+    if (studentId) sanitized = sanitized.replaceAll(studentId, '[REDACTED_STUDENT_ID]')
+    return sanitized
+  }
+  if (value === null || typeof value !== 'object') return value
+  if (seen.has(value)) return '[Circular]'
+  seen.add(value)
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeMembershipDiagnostic(item, studentId, seen))
+  }
+
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [
+    key,
+    /authorization|cookie|token|secret|password|email|payment|card|phone/i.test(key)
+      ? '[REDACTED]'
+      : sanitizeMembershipDiagnostic(item, studentId, seen),
+  ]))
+}
+
 export async function getAdminUserMemberships(req, res, database = prisma) {
-  const userId = req.params.id
+  const userId = req?.params?.id
   if (typeof userId !== 'string' || !userId.trim()) {
     return res.status(400).json({ error: 'A target student ID is required.' })
   }
 
+  let operation = 'load student record'
   try {
     const user = await database.user.findUnique({
       where: { id: userId },
@@ -161,6 +186,7 @@ export async function getAdminUserMemberships(req, res, database = prisma) {
       return res.status(404).json({ error: 'An active student was not found.' })
     }
 
+    operation = 'query student subscriptions'
     const now = new Date()
     const subscriptions = await database.subscription.findMany({
       where: { userId },
@@ -168,12 +194,24 @@ export async function getAdminUserMemberships(req, res, database = prisma) {
       orderBy: { createdAt: 'desc' },
     })
 
+    operation = 'format subscription results'
+    const memberships = subscriptions.map((subscription) => formatAdminSubscription(subscription, now))
+
+    operation = 'send membership response'
     return res.status(200).json({
       user: { id: user.id, email: user.email },
-      memberships: subscriptions.map((subscription) => formatAdminSubscription(subscription, now)),
+      memberships,
     })
   } catch (error) {
-    console.error('GET /api/admin/users/:id/memberships failed:', error.code || error.name || 'UNKNOWN')
+    const diagnosticError = error instanceof Error ? error : new Error(String(error))
+    console.error('[AdminMembershipFetch] Controller exception', {
+      operation,
+      name: sanitizeMembershipDiagnostic(diagnosticError.name, userId),
+      message: sanitizeMembershipDiagnostic(diagnosticError.message, userId),
+      code: sanitizeMembershipDiagnostic(diagnosticError.code, userId),
+      meta: sanitizeMembershipDiagnostic(diagnosticError.meta, userId),
+      stack: sanitizeMembershipDiagnostic(diagnosticError.stack, userId),
+    })
     return res.status(500).json({ error: 'Unable to retrieve student memberships.' })
   }
 }

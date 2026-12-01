@@ -97,6 +97,8 @@ export default function Users() {
     enabled: grantOpen && membershipMode === 'REVOKE' && Boolean(grantUser?.id),
     queryFn: () => api.get(`/api/admin/users/${grantUser.id}/memberships`),
   })
+  const studentMemberships = studentMembershipsQuery.data?.memberships || []
+  const hasRevocableMembership = studentMemberships.some((membership) => membership.eligibleForRevocation)
 
   const grantPlansQuery = useQuery({
     queryKey: ['admin-membership-grant-plans'],
@@ -677,16 +679,29 @@ export default function Users() {
           {membershipMode === 'REVOKE' && grantUser && (
             <div className="space-y-3">
               {studentMembershipsQuery.isLoading && <p className="text-xs text-muted">Loading memberships…</p>}
-              {studentMembershipsQuery.isError && <Notice type="error">{studentMembershipsQuery.error.message}</Notice>}
+              {studentMembershipsQuery.isError && (
+                <div className="space-y-2">
+                  <Notice type="error">{studentMembershipsQuery.error.message || 'Unable to retrieve student memberships.'}</Notice>
+                  <Button type="button" variant="secondary" size="sm" onClick={() => studentMembershipsQuery.refetch()}>
+                    <RefreshCw size={14} /> Retry membership lookup
+                  </Button>
+                </div>
+              )}
               {studentMembershipsQuery.isSuccess && (
                 <>
-                  {(studentMembershipsQuery.data.memberships || []).length === 0 ? (
+                  {studentMemberships.length === 0 ? (
                     <p className="rounded-xl border border-border-hairline bg-canvas p-3 text-xs text-muted">
-                      This student has no membership history.
+                      This student has no membership records.
                     </p>
                   ) : (
-                    <div className="max-h-56 space-y-2 overflow-y-auto">
-                      {studentMembershipsQuery.data.memberships.map((membership) => (
+                    <>
+                      {!hasRevocableMembership && (
+                        <p className="rounded-xl border border-border-hairline bg-canvas p-3 text-xs text-muted">
+                          This student has no active memberships available for revocation. Expired and cancelled records are shown below for history.
+                        </p>
+                      )}
+                      <div className="max-h-56 space-y-2 overflow-y-auto">
+                      {studentMemberships.map((membership) => (
                         <div key={membership.id} className="rounded-xl border border-border-subtle bg-canvas p-3">
                           <div className="flex items-start justify-between gap-3">
                             <div>
@@ -708,7 +723,8 @@ export default function Users() {
                           </div>
                         </div>
                       ))}
-                    </div>
+                      </div>
+                    </>
                   )}
                 </>
               )}

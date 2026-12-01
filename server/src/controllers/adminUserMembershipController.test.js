@@ -409,6 +409,94 @@ test('student membership listing includes active and historical statuses without
   assert.equal('paymentId' in response.body.memberships[0], false)
 })
 
+test('membership listing returns the expected empty and historical response shapes', async (t) => {
+  const now = new Date()
+  const baseSubscription = {
+    id: 'subscription-1',
+    currentPeriodStart: new Date(now.getTime() - 60_000),
+    currentPeriodEnd: new Date(now.getTime() + 60_000),
+    plan: { id: 'plan-1', name: 'Monthly', type: 'SUBSCRIPTION' },
+  }
+  const user = { id: 'student-1', email: 'student@example.com', role: 'STUDENT', deletedAt: null }
+
+  for (const [label, records, expectedStatus, eligible] of [
+    ['no memberships', [], undefined, undefined],
+    ['expired membership', [{ ...baseSubscription, status: 'ACTIVE', currentPeriodEnd: new Date(now.getTime() - 60_000) }], 'EXPIRED', false],
+    ['cancelled membership', [{ ...baseSubscription, status: 'CANCELLED' }], 'CANCELLED', false],
+  ]) {
+    await t.test(label, async () => {
+      const response = createResponse()
+      await getAdminUserMemberships({ params: { id: 'student-1' } }, response, {
+        user: { findUnique: async () => user },
+        subscription: { findMany: async () => records },
+      })
+      assert.equal(response.statusCode, 200)
+      assert.ok(Array.isArray(response.body.memberships))
+      if (!records.length) {
+        assert.deepEqual(response.body.memberships, [])
+      } else {
+        assert.equal(response.body.memberships[0].status, expectedStatus)
+        assert.equal(response.body.memberships[0].eligibleForRevocation, eligible)
+      }
+    })
+  }
+})
+
+test('membership listing rejects invalid and non-student targets', async (t) => {
+  for (const user of [null, { id: 'instructor-1', email: 'teacher@example.com', role: 'INSTRUCTOR', deletedAt: null }]) {
+    await t.test(user ? 'non-student' : 'invalid ID', async () => {
+      const response = createResponse()
+      await getAdminUserMemberships({ params: { id: 'bad-or-non-student' } }, response, {
+        user: { findUnique: async () => user },
+        subscription: { findMany: async () => [] },
+      })
+      assert.equal(response.statusCode, 404)
+      assert.deepEqual(response.body, { error: 'An active student was not found.' })
+    })
+  }
+})
+
+test('membership lookup diagnostics retain the original error safely and identify the failed operation', async () => {
+  const response = createResponse()
+  const originalConsoleError = console.error
+  const logs = []
+  console.error = (...args) => logs.push(args)
+  try {
+    await getAdminUserMemberships({ params: { id: 'student-private-id' } }, response, {
+      user: {
+        findUnique: async () => ({
+          id: 'student-private-id',
+          email: 'student@example.com',
+          role: 'STUDENT',
+          deletedAt: null,
+        }),
+      },
+      subscription: {
+        findMany: async () => {
+          const error = new TypeError('Unexpected undefined data for student-private-id student@example.com Bearer private-token')
+          error.code = 'TEST_TYPE_ERROR'
+          error.meta = { userId: 'student-private-id', detail: 'student@example.com' }
+          throw error
+        },
+      },
+    })
+  } finally {
+    console.error = originalConsoleError
+  }
+
+  assert.equal(response.statusCode, 500)
+  assert.deepEqual(response.body, { error: 'Unable to retrieve student memberships.' })
+  assert.equal(logs.length, 1)
+  assert.equal(logs[0][0], '[AdminMembershipFetch] Controller exception')
+  assert.equal(logs[0][1].operation, 'query student subscriptions')
+  assert.equal(logs[0][1].name, 'TypeError')
+  assert.match(logs[0][1].message, /Unexpected undefined data/)
+  assert.equal(logs[0][1].code, 'TEST_TYPE_ERROR')
+  assert.deepEqual(logs[0][1].meta, { userId: '[REDACTED_STUDENT_ID]', detail: '[REDACTED_EMAIL]' })
+  assert.equal(typeof logs[0][1].stack, 'string')
+  assert.doesNotMatch(logs[0][1].stack, /student-private-id|student@example.com|private-token/)
+})
+
 test('revoked subscription is no longer returned as active membership access', async () => {
   const { database, state } = createRevokeDatabase()
   const response = createResponse()
