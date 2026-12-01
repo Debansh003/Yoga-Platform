@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react'
 import { supabase } from '../services/supabase'
+import GettingStartedChecklist from '../components/onboarding/GettingStartedChecklist'
 
 function Dashboard() {
   const navigate = useNavigate()
@@ -226,6 +227,7 @@ function Dashboard() {
         </header>
 
         <div className="max-w-7xl mx-auto p-5 sm:p-8 space-y-7">
+          <GettingStartedChecklist />
 
           {/* Welcome header */}
           <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

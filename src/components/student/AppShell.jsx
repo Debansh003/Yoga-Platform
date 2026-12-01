@@ -6,25 +6,18 @@ import Topbar from './shell/Topbar'
 import MobileTabBar from './shell/MobileTabBar'
 import GlobalSearchModal from './GlobalSearchModal'
 import NotificationDrawer from './NotificationDrawer'
-import StatusBanners from './StatusBanners'
+import StateBanner from '../onboarding/StateBanner'
 
 export default function AppShell({ children, user }) {
-  const [isCollapsed, setIsCollapsed] = useState(false)
+  const [isCollapsed, setIsCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('zenflow_sidebar_collapsed') === 'true'
+    } catch {
+      return false
+    }
+  })
   const [isSearchOpen, setIsSearchOpen] = useState(false)
   const [isNotificationOpen, setIsNotificationOpen] = useState(false)
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
-
-  // Restore sidebar collapse state from localStorage
-  useEffect(() => {
-    try {
-      const saved =
-        localStorage.getItem('zenflow_sidebar_collapsed') === 'true'
-
-      setIsCollapsed(saved)
-    } catch {
-      // LocalStorage unavailable
-    }
-  }, [])
 
   // Global keyboard shortcut: Cmd+K / Ctrl+K
   useEffect(() => {
@@ -80,13 +73,6 @@ export default function AppShell({ children, user }) {
           unreadNotificationsCount={0}
           onOpenSearch={() => setIsSearchOpen(true)}
           onOpenNotifications={() => setIsNotificationOpen(true)}
-          onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
-        />
-
-        {/* Priority Status Banners */}
-        <StatusBanners
-          emailVerified={user.emailVerified}
-          creditsRemaining={user.creditsRemaining}
         />
 
         {/* Content Viewport */}
@@ -97,6 +83,7 @@ export default function AppShell({ children, user }) {
               : 'px-4 sm:px-6 lg:px-8 max-w-7xl 2xl:max-w-[1600px] mx-auto'
           }`}
         >
+          <StateBanner />
           {children}
         </main>
       </div>
