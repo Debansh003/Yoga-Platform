@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, Leaf, Loader2 } from 'lucide-react'
 import { useOnboarding } from '../hooks/useOnboarding'
@@ -12,6 +12,7 @@ import StepSchedule from '../components/onboarding/StepSchedule'
 import StepWeeklyGoal from '../components/onboarding/StepWeeklyGoal'
 import StepLocale from '../components/onboarding/StepLocale'
 import SummaryStep from '../components/onboarding/SummaryStep'
+import { buildOnboardingSubmissionPayload } from '../lib/onboardingPayload'
 
 function getBrowserTimezone() {
   try {
@@ -28,14 +29,11 @@ export default function Onboarding() {
     config,
     details,
     localDraft,
-    version,
     staleConflict,
     isLoading,
     isError,
     refetch,
-    saveStep,
-    isSavingStep,
-    saveStepError,
+    updateDraft,
     completeOnboarding,
     isCompleting,
     completeError,
@@ -45,7 +43,7 @@ export default function Onboarding() {
 
   const [stepOverride, setStepOverride] = useState(null)
   const [answerOverrides, setAnswerOverrides] = useState({})
-  const [lastPayload, setLastPayload] = useState(null)
+  const submitLock = useRef(false)
 
   const quizSteps = useMemo(() => config?.steps || [], [config])
   const allSteps = useMemo(() => config?.allStepIds || ['welcome'], [config])
@@ -128,64 +126,24 @@ export default function Onboarding() {
   const currentQuizIndex = quizSteps.findIndex((s) => s.id === activeStepId)
   const currentStepConfig = currentQuizIndex >= 0 ? quizSteps[currentQuizIndex] : null
 
-  function buildPayloadForStep(stepId, nextAnswers = answers) {
-    switch (stepId) {
-      case 'experience':
-        return { experienceLevel: nextAnswers.experienceLevel }
-      case 'goals':
-        return { goals: nextAnswers.goals }
-      case 'limitations':
-        return {
-          categories: nextAnswers.limitations?.categories || [],
-          otherText: nextAnswers.limitations?.otherText || '',
-        }
-      case 'styles':
-        return { preferredStyles: nextAnswers.preferredStyles }
-      case 'schedule':
-        return {
-          preferredTimes: nextAnswers.preferredTimes,
-          preferredDays: nextAnswers.preferredDays,
-        }
-      case 'weekly_goal':
-        return { weeklyGoal: nextAnswers.weeklyGoal }
-      case 'locale':
-        return {
-          timezone: nextAnswers.timezone,
-          locale: nextAnswers.locale,
-        }
-      default:
-        return {}
-    }
-  }
-
-  async function persistStep(stepId, payload) {
-    setLastPayload({ stepId, payload })
-    try {
-      await saveStep({ stepId, payload, currentVersion: version })
-      return true
-    } catch {
-      return false
-    }
-  }
-
   async function handleNext() {
     if (activeStepId === 'welcome') {
       setStepOverride(quizSteps[0]?.id || 'experience')
       return
     }
     if (activeStepId === 'summary') {
+      if (submitLock.current) return
+      submitLock.current = true
       try {
-        const result = await completeOnboarding()
+        const result = await completeOnboarding(buildOnboardingSubmissionPayload(answers))
         navigate(result?.redirectTo || '/welcome', { replace: true })
       } catch {
         // Error surfaced in QuizShell
+      } finally {
+        submitLock.current = false
       }
       return
     }
-
-    const payload = buildPayloadForStep(activeStepId)
-    const ok = await persistStep(activeStepId, payload)
-    if (!ok) return
 
     const idx = allSteps.indexOf(activeStepId)
     const next = idx >= 0 && idx < allSteps.length - 1 ? allSteps[idx + 1] : 'summary'
@@ -286,12 +244,7 @@ export default function Onboarding() {
       onNext={handleNext}
       onSkip={handleSkip}
       nextDisabled={nextDisabled}
-      isSaving={isSavingStep}
       isSubmitting={isSkipping}
-      saveError={saveStepError}
-      onRetrySave={
-        lastPayload ? () => persistStep(lastPayload.stepId, lastPayload.payload) : undefined
-      }
       staleConflict={staleConflict}
       eyebrow={t('onboarding.stepCounter', {
         current: Math.max(1, currentQuizIndex + 1),
@@ -306,7 +259,7 @@ export default function Onboarding() {
           value={answers.experienceLevel}
           onChange={(experienceLevel) => {
             setAnswerOverrides((prev) => ({ ...prev, experienceLevel }))
-            persistStep('experience', { experienceLevel })
+            updateDraft('experience', { experienceLevel })
           }}
         />
       )}
@@ -317,7 +270,7 @@ export default function Onboarding() {
           value={answers.goals}
           onChange={(goals) => {
             setAnswerOverrides((prev) => ({ ...prev, goals }))
-            persistStep('goals', { goals })
+            updateDraft('goals', { goals })
           }}
         />
       )}
@@ -328,6 +281,7 @@ export default function Onboarding() {
           value={answers.limitations}
           onChange={(limitations) => {
             setAnswerOverrides((prev) => ({ ...prev, limitations }))
+            updateDraft('limitations', limitations)
           }}
         />
       )}
@@ -338,7 +292,7 @@ export default function Onboarding() {
           value={answers.preferredStyles}
           onChange={(preferredStyles) => {
             setAnswerOverrides((prev) => ({ ...prev, preferredStyles }))
-            persistStep('styles', { preferredStyles })
+            updateDraft('styles', { preferredStyles })
           }}
         />
       )}
@@ -352,7 +306,7 @@ export default function Onboarding() {
           }}
           onChange={(schedule) => {
             setAnswerOverrides((prev) => ({ ...prev, ...schedule }))
-            persistStep('schedule', schedule)
+            updateDraft('schedule', schedule)
           }}
         />
       )}
@@ -363,7 +317,7 @@ export default function Onboarding() {
           value={answers.weeklyGoal}
           onChange={(weeklyGoal) => {
             setAnswerOverrides((prev) => ({ ...prev, weeklyGoal }))
-            persistStep('weekly_goal', { weeklyGoal })
+            updateDraft('weekly_goal', { weeklyGoal })
           }}
         />
       )}
@@ -374,7 +328,7 @@ export default function Onboarding() {
           value={{ timezone: answers.timezone, locale: answers.locale }}
           onChange={(localeState) => {
             setAnswerOverrides((prev) => ({ ...prev, ...localeState }))
-            persistStep('locale', localeState)
+            updateDraft('locale', localeState)
           }}
         />
       )}

@@ -16,6 +16,7 @@ import {
   captureCodesSchema,
   completeOnboardingSchema,
   skipOnboardingSchema,
+  submitOnboardingSchema,
   stepParamSchema,
 } from './onboarding.schema.js'
 import { computeUserState } from './onboarding.state.js'
@@ -235,6 +236,66 @@ export class OnboardingService {
       expectedVersion,
     })
 
+    if (emailVerified) {
+      await this.repository.applyPendingCodesIfVerified(userId)
+    }
+
+    return {
+      status: result.progress.status,
+      alreadyCompleted: result.alreadyProcessed,
+      trialStarted: result.trialStarted,
+      trialBlocked: result.trialBlocked,
+      creditsRemaining: result.trialSubscription?.creditsRemaining ?? null,
+      trialEndsAt: result.trialSubscription?.trialEndsAt || null,
+      redirectTo: emailVerified ? '/welcome' : '/verify-email',
+    }
+  }
+
+  async submitOnboarding({ userId, authUser, payload, ifMatchVersion }) {
+    const parsed = submitOnboardingSchema.parse(payload || {})
+    const expectedVersion = ifMatchVersion || parsed.version || null
+    const details = await this.repository.findOnboardingDetails(userId)
+    if (!details.user) {
+      throw new NotFoundError('User account not found.')
+    }
+
+    const emailVerified = Boolean(authUser?.email_confirmed_at || details.user.emailVerified)
+    const trialIdentifiers = emailVerified
+      ? this.buildTrialIdentifiers({ authUser, user: details.user })
+      : []
+    const answerPatch = {
+      experienceLevel: parsed.experienceLevel,
+      goals: parsed.goals,
+      injuries: encryptLimitations(parsed.limitations),
+      preferredStyles: parsed.preferredStyles,
+      preferredTimes: parsed.preferredTimes,
+      preferredDays: parsed.preferredDays,
+      weeklyGoal: parsed.weeklyGoal,
+      timezone: parsed.timezone,
+      locale: parsed.locale,
+    }
+
+    const result = await this.repository.completeOrSkip({
+      userId,
+      mode: 'complete',
+      flowVersion: ONBOARDING_FLOW_VERSION,
+      defaultPatch: {},
+      answerPatch,
+      completedStepIds: QUIZ_STEP_IDS,
+      emailVerified,
+      trialIdentifiers,
+      trialConfig: {
+        slug: this.settings.trialPlanSlug,
+        days: this.settings.trialDays,
+        credits: this.settings.trialCredits,
+      },
+      aiWelcomeEnabled: this.settings.aiWelcomeEnabled,
+      expectedVersion,
+    })
+
+    if (!result) {
+      throw new NotFoundError('User account not found.')
+    }
     if (emailVerified) {
       await this.repository.applyPendingCodesIfVerified(userId)
     }

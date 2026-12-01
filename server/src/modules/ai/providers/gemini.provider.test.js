@@ -78,7 +78,8 @@ test("sends the configured environment model and actual student context to the G
         const result = await provider.generateReply(assistantInput());
 
         assert.equal(captured.options.apiKey, "test-key-not-a-real-credential");
-        assert.equal(captured.options.httpOptions.timeout, 30_000);
+        assert.equal(captured.options.httpOptions.timeout, 25_000);
+        assert.equal(captured.options.httpOptions.retryOptions.attempts, 1);
         assert.equal(captured.request.model, "gemini-3.8-flash");
         assert.equal(captured.request.contents.at(-1).parts[0].text, assistantInput().userMessage);
         assert.equal(captured.request.contents[0].parts[0].text, "I am new to yoga.");
@@ -144,7 +145,7 @@ test("rejects empty model output instead of returning a fallback response", asyn
 
 test("maps quota and network failures to explicit service errors", async (t) => {
     await t.test("quota", async () => {
-        const quotaError = Object.assign(new Error("quota"), { status: 429 });
+        const quotaError = Object.assign(new Error("Quota exceeded"), { status: 429, code: "RESOURCE_EXHAUSTED" });
         const { GoogleGenAIClass } = createMockSdk(quotaError);
         const provider = new GeminiProvider({
             GoogleGenAIClass,
@@ -160,7 +161,41 @@ test("maps quota and network failures to explicit service errors", async (t) => 
         });
 
         await assert.rejects(provider.generateReply(assistantInput()), {
+            code: "AI_QUOTA_EXCEEDED",
+            statusCode: 503,
+        });
+    });
+
+    await t.test("rate limit", async () => {
+        const rateLimitError = Object.assign(new Error("Too many requests"), { status: 429 });
+        const { GoogleGenAIClass } = createMockSdk(rateLimitError);
+        const provider = new GeminiProvider({
+            GoogleGenAIClass,
+            config: {
+                apiKey: "test-key", model: "gemini-3.8-flash", temperature: 0.7,
+                topP: 0.95, topK: 40, maxOutputTokens: 1200, isConfigured: () => true,
+            },
+        });
+
+        await assert.rejects(provider.generateReply(assistantInput()), {
             code: "AI_RATE_LIMITED",
+            statusCode: 503,
+        });
+    });
+
+    await t.test("provider unavailable", async () => {
+        const unavailableError = Object.assign(new Error("service unavailable"), { status: 503 });
+        const { GoogleGenAIClass } = createMockSdk(unavailableError);
+        const provider = new GeminiProvider({
+            GoogleGenAIClass,
+            config: {
+                apiKey: "test-key", model: "gemini-3.8-flash", temperature: 0.7,
+                topP: 0.95, topK: 40, maxOutputTokens: 1200, isConfigured: () => true,
+            },
+        });
+
+        await assert.rejects(provider.generateReply(assistantInput()), {
+            code: "AI_PROVIDER_UNAVAILABLE",
             statusCode: 503,
         });
     });
@@ -211,4 +246,100 @@ test("maps quota and network failures to explicit service errors", async (t) => 
             statusCode: 504,
         });
     });
+});
+
+test("falls back to the verified model after a transient primary outage with bounded exponential backoff and jitter", async () => {
+    const calls = [];
+    const delays = [];
+    const options = [];
+    const queue = [
+        Object.assign(new Error("temporarily unavailable"), { status: 503 }),
+        Object.assign(new Error("temporarily unavailable"), { status: 503 }),
+        { text: "A genuine provider response." },
+    ];
+    class SequencedGoogleGenAI {
+        constructor(settings) {
+            options.push(settings);
+            this.models = { generateContent: async ({ model }) => {
+                calls.push(model);
+                const next = queue.shift();
+                if (next instanceof Error) throw next;
+                return next;
+            } };
+        }
+    }
+    const provider = new GeminiProvider({
+        GoogleGenAIClass: SequencedGoogleGenAI,
+        config: {
+            apiKey: "test-key", model: "gemini-3.8-flash", fallbackModel: "gemini-3.1-flash-lite",
+            temperature: 0.7, topP: 0.95, topK: 40, maxOutputTokens: 1200, isConfigured: () => true,
+        },
+        sleep: async (delay) => { delays.push(delay) },
+        random: () => 0,
+    });
+
+    const result = await provider.generateReply(assistantInput());
+
+    assert.deepEqual(calls, ["gemini-3.8-flash", "gemini-3.1-flash-lite", "gemini-3.1-flash-lite"]);
+    assert.deepEqual(delays, [200, 400]);
+    assert.ok(options.every((setting) => setting.httpOptions.timeout <= 25_000));
+    assert.ok(options.every((setting) => setting.httpOptions.retryOptions.attempts === 1));
+    assert.equal(result.modelUsed, "gemini-3.1-flash-lite");
+    assert.equal(result.reply, "A genuine provider response.");
+});
+
+test("does not fall back for project-wide quota exhaustion", async () => {
+    let calls = 0;
+    class QuotaGoogleGenAI {
+        constructor() {
+            this.models = { generateContent: async () => {
+                calls += 1;
+                throw Object.assign(new Error("quota exceeded"), { status: 429, code: "RESOURCE_EXHAUSTED" });
+            } };
+        }
+    }
+    const provider = new GeminiProvider({
+        GoogleGenAIClass: QuotaGoogleGenAI,
+        config: {
+            apiKey: "test-key", model: "gemini-3.8-flash", fallbackModel: "gemini-3.1-flash-lite",
+            temperature: 0.7, topP: 0.95, topK: 40, maxOutputTokens: 1200, isConfigured: () => true,
+        },
+        sleep: async () => assert.fail("quota errors must not retry"),
+    });
+
+    await assert.rejects(provider.generateReply(assistantInput()), { code: "AI_QUOTA_EXCEEDED" });
+    assert.equal(calls, 1);
+});
+
+test("uses fallback once for an explicitly model-specific primary quota", async () => {
+    const calls = [];
+    class ModelQuotaGoogleGenAI {
+        constructor() {
+            this.models = { generateContent: async ({ model }) => {
+                calls.push(model);
+                if (model === "gemini-3.8-flash") {
+                    throw Object.assign(new Error(JSON.stringify({ error: {
+                        code: 429,
+                        details: [{
+                            "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                            violations: [{ quotaDimensions: { model: "gemini-3.8-flash" } }],
+                        }],
+                    } })), { status: 429 });
+                }
+                return { text: "Response from verified fallback." };
+            } };
+        }
+    }
+    const provider = new GeminiProvider({
+        GoogleGenAIClass: ModelQuotaGoogleGenAI,
+        config: {
+            apiKey: "test-key", model: "gemini-3.8-flash", fallbackModel: "gemini-3.1-flash-lite",
+            temperature: 0.7, topP: 0.95, topK: 40, maxOutputTokens: 1200, isConfigured: () => true,
+        },
+        sleep: async () => {},
+    });
+
+    const result = await provider.generateReply(assistantInput());
+    assert.deepEqual(calls, ["gemini-3.8-flash", "gemini-3.1-flash-lite"]);
+    assert.equal(result.modelUsed, "gemini-3.1-flash-lite");
 });

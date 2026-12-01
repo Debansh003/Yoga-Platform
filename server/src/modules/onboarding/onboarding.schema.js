@@ -107,6 +107,29 @@ export const completeOnboardingSchema = z.strictObject({
   version: z.string().max(64).optional(),
 })
 
+export const submitOnboardingSchema = z.strictObject({
+  experienceLevel: z.enum(experienceIds),
+  goals: z.array(z.enum(goalIds)).max(goalIds.length),
+  limitations: z.strictObject({
+    categories: z.array(z.enum(limitationIds)).max(limitationIds.length),
+    otherText: z.string().trim().max(300).optional().default(''),
+  }).superRefine((value, ctx) => {
+    if (value.categories.includes('none') && value.categories.length > 1) {
+      ctx.addIssue({ code: 'custom', message: 'Cannot combine "none" with specific limitations.', path: ['categories'] })
+    }
+    if (value.categories.includes('none') && value.otherText) {
+      ctx.addIssue({ code: 'custom', message: 'Remove additional details when selecting "none".', path: ['otherText'] })
+    }
+  }),
+  preferredStyles: z.array(z.enum(styleIds)).max(styleIds.length),
+  preferredTimes: z.array(z.enum(timeIds)).max(timeIds.length),
+  preferredDays: z.array(z.number().int().refine((d) => dayIds.includes(d), 'Invalid day of week')).max(7),
+  weeklyGoal: z.number().int().min(1).max(7),
+  timezone: z.string().trim().min(1).max(64).refine(isValidIanaTimezone, 'Invalid IANA timezone'),
+  locale: z.enum(localeIds),
+  version: z.string().max(64).optional(),
+})
+
 export const skipOnboardingSchema = z.strictObject({
   version: z.string().max(64).optional(),
   currentStep: z.enum(ALL_PROGRESS_STEPS).optional(),

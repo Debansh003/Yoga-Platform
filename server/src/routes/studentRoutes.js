@@ -34,6 +34,7 @@ import {
   requestVerificationResend,
   restartOnboarding,
   saveOnboardingStep,
+  submitOnboarding,
   skipOnboarding,
 } from '../controllers/onboardingController.js'
 import { getMyUserState } from '../controllers/userStateController.js'
@@ -52,6 +53,7 @@ router.post('/me/verification/resend', authenticateSupabaseUser, requestVerifica
 router.use(authenticateSupabaseUser, requireRole('STUDENT'))
 router.get('/me/onboarding', getMyOnboarding)
 router.patch('/me/onboarding/steps/:step', saveOnboardingStep)
+router.post('/me/onboarding/submit', submitOnboarding)
 router.post('/me/onboarding/complete', completeOnboarding)
 router.post('/me/onboarding/skip', skipOnboarding)
 router.post('/me/onboarding/restart', restartOnboarding)

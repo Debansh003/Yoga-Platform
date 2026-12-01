@@ -357,6 +357,8 @@ export class OnboardingRepository {
     mode,
     flowVersion,
     defaultPatch,
+    answerPatch,
+    completedStepIds = [],
     emailVerified,
     trialIdentifiers,
     trialConfig,
@@ -427,6 +429,7 @@ export class OnboardingRepository {
 
       const userUpdateData = {
         ...(defaultPatch || {}),
+        ...(answerPatch || {}),
         onboardingCompleted: true,
       }
 
@@ -471,6 +474,25 @@ export class OnboardingRepository {
           ...(mode === 'skip' ? { skippedAt: now } : { completedAt: now }),
         },
       })
+
+      for (const stepId of completedStepIds) {
+        await tx.activationEvent.upsert({
+          where: {
+            userId_type_dedupeKey: {
+              userId,
+              type: 'onboarding_step_completed',
+              dedupeKey: stepId,
+            },
+          },
+          update: { metadata: { stepId, flowVersion } },
+          create: {
+            userId,
+            type: 'onboarding_step_completed',
+            dedupeKey: stepId,
+            metadata: { stepId, flowVersion },
+          },
+        })
+      }
 
       const eventType = mode === 'skip' ? 'onboarding_skipped' : 'onboarding_completed'
       const durationSec = existingProgress?.startedAt

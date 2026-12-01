@@ -20,6 +20,7 @@ if (envResult.error) {
     const { geminiProvider } = await import('../src/modules/ai/providers/gemini.provider.js')
 
     try {
+      const startedAt = Date.now()
       const result = await geminiProvider.generateReply({
         userMessage: 'Explain three beginner-friendly yoga poses and how to perform them safely.',
         studentContext: {
@@ -33,8 +34,7 @@ if (envResult.error) {
         conversationHistory: [],
       })
 
-      console.log(`Gemini request succeeded: source=${result.source}, model=${result.modelUsed}`)
-      console.log(result.reply)
+      console.log(`Gemini request succeeded: source=${result.source}, model=${result.modelUsed}, elapsedMs=${Date.now() - startedAt}, replyLength=${result.reply.length}`)
     } catch (error) {
       console.error(
         `Gemini request failed: ${error?.code || 'AI_PROVIDER_ERROR'} (HTTP ${error?.statusCode || 'unknown'}).`,

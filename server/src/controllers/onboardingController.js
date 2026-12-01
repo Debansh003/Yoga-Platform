@@ -37,6 +37,18 @@ export async function completeOnboarding(req, res) {
   return res.status(200).json(result)
 }
 
+export async function submitOnboarding(req, res) {
+  checkRateLimit(`onboarding-submit:${req.dbUser.id}`, 5, 60_000)
+  const ifMatchVersion = req.get('if-match') || undefined
+  const result = await onboardingService.submitOnboarding({
+    userId: req.dbUser.id,
+    authUser: req.authUser,
+    payload: req.body || {},
+    ifMatchVersion,
+  })
+  return res.status(200).json(result)
+}
+
 export async function skipOnboarding(req, res) {
   checkRateLimit(`onboarding-skip:${req.dbUser.id}`, 5, 60_000)
   const ifMatchVersion = req.get('if-match') || undefined

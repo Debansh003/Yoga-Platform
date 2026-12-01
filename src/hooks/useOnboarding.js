@@ -36,7 +36,6 @@ function clearDraft() {
 export function useOnboarding({ includeLimitations = true, enabled = true } = {}) {
   const queryClient = useQueryClient()
   const [localDraft, setLocalDraft] = useState(readDraft)
-  const [versionOverride, setVersionOverride] = useState(null)
   const [staleConflict, setStaleConflict] = useState(false)
 
   const configQuery = useQuery({
@@ -54,7 +53,16 @@ export function useOnboarding({ includeLimitations = true, enabled = true } = {}
     retry: 2,
   })
 
-  const version = versionOverride || detailsQuery.data?.version || null
+  const version = detailsQuery.data?.version || null
+
+  const updateDraft = useCallback((stepId, payload) => {
+    setStaleConflict(false)
+    setLocalDraft((previous) => {
+      const updated = { ...(previous || {}), [stepId]: payload, updatedAt: Date.now() }
+      writeDraft(updated)
+      return updated
+    })
+  }, [])
 
   const invalidateAll = useCallback(async () => {
     await Promise.all([
@@ -64,47 +72,23 @@ export function useOnboarding({ includeLimitations = true, enabled = true } = {}
     ])
   }, [queryClient])
 
-  const saveStepMutation = useMutation({
-    mutationFn: async ({ stepId, payload, currentVersion }) => {
-      const targetVersion = currentVersion ?? version
-      return api.patch(
-        `/api/me/onboarding/steps/${encodeURIComponent(stepId)}`,
-        payload,
-        targetVersion ? { headers: { 'If-Match': targetVersion } } : {},
-      )
-    },
-    retry: 2,
-    retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 4000),
-    onMutate: ({ stepId, payload }) => {
-      setStaleConflict(false)
-      const updated = { ...(localDraft || {}), [stepId]: payload, updatedAt: Date.now() }
-      setLocalDraft(updated)
-      writeDraft(updated)
-    },
-    onSuccess: (data) => {
-      if (data?.version) setVersionOverride(data.version)
-      queryClient.invalidateQueries({ queryKey: ONBOARDING_DETAILS_KEY })
-    },
-    onError: (error) => {
-      if (error?.code === 'STALE_ONBOARDING_WRITE') {
-        setStaleConflict(true)
-        setVersionOverride(null)
-        queryClient.invalidateQueries({ queryKey: ONBOARDING_DETAILS_KEY })
-      }
-    },
-  })
-
   const completeMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (answers) =>
       api.post(
-        '/api/me/onboarding/complete',
-        version ? { version } : {},
+        '/api/me/onboarding/submit',
+        { ...answers, ...(version ? { version } : {}) },
         version ? { headers: { 'If-Match': version } } : {},
       ),
     onSuccess: async () => {
       clearDraft()
       setLocalDraft(null)
       await invalidateAll()
+    },
+    onError: (error) => {
+      if (error?.code === 'STALE_ONBOARDING_WRITE') {
+        setStaleConflict(true)
+        queryClient.invalidateQueries({ queryKey: ONBOARDING_DETAILS_KEY })
+      }
     },
   })
 
@@ -159,9 +143,7 @@ export function useOnboarding({ includeLimitations = true, enabled = true } = {}
       configQuery.refetch()
       detailsQuery.refetch()
     },
-    saveStep: saveStepMutation.mutateAsync,
-    isSavingStep: saveStepMutation.isPending,
-    saveStepError: saveStepMutation.error,
+    updateDraft,
     completeOnboarding: completeMutation.mutateAsync,
     isCompleting: completeMutation.isPending,
     completeError: completeMutation.error,

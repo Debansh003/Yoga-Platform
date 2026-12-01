@@ -168,6 +168,8 @@ function createInMemoryOnboardingHarness() {
       mode,
       flowVersion,
       defaultPatch,
+      answerPatch,
+      completedStepIds = [],
       emailVerified,
       trialIdentifiers,
       trialConfig,
@@ -211,7 +213,7 @@ function createInMemoryOnboardingHarness() {
           trialStarted = true
         }
 
-        const updatedUser = { ...user, ...defaultPatch, onboardingCompleted: true }
+        const updatedUser = { ...user, ...defaultPatch, ...answerPatch, onboardingCompleted: true }
         users.set(userId, updatedUser)
         tickMs += 1000
         const progress = {
@@ -222,6 +224,9 @@ function createInMemoryOnboardingHarness() {
           updatedAt: new Date(tickMs),
         }
         progresses.set(userId, progress)
+        for (const stepId of completedStepIds) {
+          activationEvents.push({ userId, type: 'onboarding_step_completed', dedupeKey: stepId })
+        }
         outboxJobs.push({ userId, type: 'onboarding.welcome' })
         return {
           alreadyProcessed: false,
@@ -236,7 +241,7 @@ function createInMemoryOnboardingHarness() {
   }
 
   const service = new OnboardingService({ repository })
-  return { service, users, subscriptions, creditLedger, outboxJobs }
+  return { service, users, subscriptions, creditLedger, outboxJobs, activationEvents }
 }
 
 function buildTestApp(harness) {
@@ -284,6 +289,16 @@ function buildTestApp(harness) {
         userId: req.dbUser.id,
         authUser: req.authUser,
         payload: req.body,
+      }),
+    )
+  })
+  app.post('/api/me/onboarding/submit', async (req, res) => {
+    res.json(
+      await harness.service.submitOnboarding({
+        userId: req.dbUser.id,
+        authUser: req.authUser,
+        payload: req.body,
+        ifMatchVersion: req.get('if-match') || undefined,
       }),
     )
   })
@@ -413,4 +428,62 @@ test('API integration: save/resume, stale write, parallel complete idempotency, 
   })
   assert.equal(bookUnverified.status, 403)
   assert.equal((await bookUnverified.json()).code, 'EMAIL_VERIFICATION_REQUIRED')
+})
+
+test('API integration: one batch submission persists every quiz answer with completion and is safely idempotent', async (t) => {
+  const harness = createInMemoryOnboardingHarness()
+  const server = http.createServer(buildTestApp(harness))
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => server.close())
+
+  const { port } = server.address()
+  const payload = {
+    experienceLevel: 'BEGINNER',
+    goals: ['flexibility', 'stress_relief'],
+    limitations: { categories: ['back'], otherText: 'Recent stiffness' },
+    preferredStyles: ['HATHA', 'YIN'],
+    preferredTimes: ['morning'],
+    preferredDays: [1, 3],
+    weeklyGoal: 3,
+    timezone: 'Asia/Kolkata',
+    locale: 'en',
+  }
+  const submit = (body) => fetch(`http://127.0.0.1:${port}/api/me/onboarding/submit`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-test-user-id': 'user-1' },
+    body: JSON.stringify(body),
+  })
+
+  const invalid = await submit({ ...payload, userId: 'user-2' })
+  assert.equal(invalid.status, 400)
+  assert.equal(harness.users.get('user-1').onboardingCompleted, false)
+
+  const response = await submit(payload)
+  assert.equal(response.status, 200)
+  const result = await response.json()
+  assert.equal(result.status, 'COMPLETED')
+  assert.equal(result.alreadyCompleted, false)
+
+  const user = harness.users.get('user-1')
+  assert.equal(user.experienceLevel, payload.experienceLevel)
+  assert.deepEqual(user.goals, payload.goals)
+  assert.deepEqual(user.preferredStyles, payload.preferredStyles)
+  assert.deepEqual(user.preferredTimes, payload.preferredTimes)
+  assert.deepEqual(user.preferredDays, payload.preferredDays)
+  assert.equal(user.weeklyGoal, payload.weeklyGoal)
+  assert.equal(user.timezone, payload.timezone)
+  assert.equal(user.locale, payload.locale)
+  assert.equal(user.onboardingCompleted, true)
+  assert.equal(harness.activationEvents.filter((event) => event.type === 'onboarding_step_completed').length, 7)
+  assert.equal(harness.outboxJobs.length, 1)
+
+  const details = await harness.service.getOnboardingDetails('user-1', { includeLimitations: true })
+  assert.deepEqual(details.answers.limitations, payload.limitations)
+
+  const retry = await submit(payload)
+  assert.equal(retry.status, 200)
+  assert.equal((await retry.json()).alreadyCompleted, true)
+  assert.equal(harness.creditLedger.length, 1)
+  assert.equal(harness.outboxJobs.length, 1)
+  assert.equal(harness.activationEvents.filter((event) => event.type === 'onboarding_step_completed').length, 7)
 })
