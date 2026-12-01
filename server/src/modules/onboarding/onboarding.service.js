@@ -1,7 +1,7 @@
-import { env } from '../../lib/env.js'
 import { BadRequestError, NotFoundError } from '../../lib/errors.js'
 import {
   ONBOARDING_FLOW_VERSION,
+  ONBOARDING_SETTINGS,
   ONBOARDING_SKIP_DEFAULTS,
   QUIZ_STEP_IDS,
   getOnboardingConfigPayload,
@@ -24,7 +24,7 @@ import { onboardingRepository } from './onboarding.repository.js'
 export class OnboardingService {
   constructor(dependencies = {}) {
     this.repository = dependencies.repository || onboardingRepository
-    this.envConfig = dependencies.envConfig || env
+    this.settings = { ...ONBOARDING_SETTINGS, ...(dependencies.settings || {}) }
   }
 
   getConfig() {
@@ -60,15 +60,15 @@ export class OnboardingService {
       context.user.role === 'STUDENT' &&
       context.user.onboardingCompleted &&
       !context.user.trialStartedAt &&
-      this.envConfig.ENABLE_ONBOARDING
+      this.settings.enabled
     ) {
       const granted = await this.repository.ensureTrialForVerifiedCompletedUser({
         userId,
         trialIdentifiers: this.buildTrialIdentifiers({ authUser, user: context.user }),
         trialConfig: {
-          slug: this.envConfig.TRIAL_PLAN_SLUG,
-          days: this.envConfig.TRIAL_DAYS,
-          credits: this.envConfig.TRIAL_CREDITS,
+          slug: this.settings.trialPlanSlug,
+          days: this.settings.trialDays,
+          credits: this.settings.trialCredits,
         },
       })
       if (granted) {
@@ -84,8 +84,8 @@ export class OnboardingService {
       bookingsCount: context.bookingsCount,
       welcomeDismissed: context.welcomeDismissed,
       featureFlags: {
-        onboardingEnabled: this.envConfig.ENABLE_ONBOARDING,
-        aiWelcomeEnabled: this.envConfig.ENABLE_ONBOARDING_AI_WELCOME,
+        onboardingEnabled: this.settings.enabled,
+        aiWelcomeEnabled: this.settings.aiWelcomeEnabled,
       },
     })
 
@@ -227,11 +227,11 @@ export class OnboardingService {
       emailVerified,
       trialIdentifiers,
       trialConfig: {
-        slug: this.envConfig.TRIAL_PLAN_SLUG,
-        days: this.envConfig.TRIAL_DAYS,
-        credits: this.envConfig.TRIAL_CREDITS,
+        slug: this.settings.trialPlanSlug,
+        days: this.settings.trialDays,
+        credits: this.settings.trialCredits,
       },
-      aiWelcomeEnabled: this.envConfig.ENABLE_ONBOARDING_AI_WELCOME,
+      aiWelcomeEnabled: this.settings.aiWelcomeEnabled,
       expectedVersion,
     })
 
@@ -281,9 +281,9 @@ export class OnboardingService {
       emailVerified,
       trialIdentifiers,
       trialConfig: {
-        slug: this.envConfig.TRIAL_PLAN_SLUG,
-        days: this.envConfig.TRIAL_DAYS,
-        credits: this.envConfig.TRIAL_CREDITS,
+        slug: this.settings.trialPlanSlug,
+        days: this.settings.trialDays,
+        credits: this.settings.trialCredits,
       },
       aiWelcomeEnabled: false,
       expectedVersion,

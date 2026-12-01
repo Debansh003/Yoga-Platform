@@ -1,5 +1,14 @@
 export const ONBOARDING_FLOW_VERSION = 1
 
+export const ONBOARDING_SETTINGS = {
+  enabled: true,
+  aiWelcomeEnabled: false,
+  trialPlanSlug: 'free-trial-7d',
+  trialDays: 7,
+  trialCredits: 5,
+  encryptionKeyVersion: '1',
+}
+
 export const EXPERIENCE_OPTIONS = [
   { id: 'BEGINNER', labelKey: 'onboarding.exp.beginner.label', descKey: 'onboarding.exp.beginner.desc', icon: 'Sprout' },
   { id: 'INTERMEDIATE', labelKey: 'onboarding.exp.intermediate.label', descKey: 'onboarding.exp.intermediate.desc', icon: 'Sun' },
