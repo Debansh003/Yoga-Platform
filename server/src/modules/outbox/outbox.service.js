@@ -1,5 +1,5 @@
-import { env } from '../../lib/env.js'
 import { logger } from '../../lib/logger.js'
+import { ONBOARDING_SETTINGS } from '../onboarding/onboarding.config.js'
 import { geminiProvider } from '../ai/providers/gemini.provider.js'
 import { outboxRepository } from './outbox.repository.js'
 
@@ -22,7 +22,7 @@ export class OutboxService {
   constructor(dependencies = {}) {
     this.repository = dependencies.repository || outboxRepository
     this.aiProvider = dependencies.aiProvider || geminiProvider
-    this.envConfig = dependencies.envConfig || env
+    this.settings = { ...ONBOARDING_SETTINGS, ...(dependencies.settings || {}) }
   }
 
   async handleWelcomeJob(payload) {
@@ -59,7 +59,7 @@ export class OutboxService {
     const fallback = STATIC_WELCOME_COPY[locale] || STATIC_WELCOME_COPY.en
     let messageBody = fallback.body
 
-    if (this.envConfig.ENABLE_ONBOARDING_AI_WELCOME) {
+    if (this.settings.aiWelcomeEnabled) {
       try {
         const user = await this.repository.findUserBasic(userId)
         const prompt = [

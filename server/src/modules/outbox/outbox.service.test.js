@@ -32,7 +32,7 @@ test('outbox AI welcome strips sensitive fields and falls back to static copy on
   const created = []
   let capturedPrompt = ''
   const service = new OutboxService({
-    envConfig: { ENABLE_ONBOARDING_AI_WELCOME: true },
+    settings: { aiWelcomeEnabled: true },
     aiProvider: {
       generateReply: async ({ userMessage }) => {
         capturedPrompt = userMessage

@@ -3,12 +3,7 @@
 ## Architecture & Operational Notes
 - **Single-instance rate limiter:** `server/src/middleware/rateLimit.js` uses an in-memory `Map` behind `checkRateLimit(key, limit, windowMs)`. When scaling to multiple API instances behind a load balancer, swap the implementation inside `rateLimit.js` to a shared store (e.g., Postgres or Redis) without changing callers.
 - **SPA Routing:** Both `deploy/nginx/default.conf` (`try_files $uri $uri/ /index.html;`), `deploy/nginx/https.conf.template`, and `vercel.json` (`/(.*) -> /index.html`) rewrite `/verify-email`, `/onboarding`, and `/welcome` to `index.html`.
-- **Feature Flags & Encryption Env Vars:**
-  - `ONBOARDING_ENCRYPTION_KEY` (32-byte hex/base64, required in production) & `ONBOARDING_ENCRYPTION_KEY_VERSION`
-  - `ONBOARDING_ENCRYPTION_PREVIOUS_KEYS` (optional JSON map `{ "1": "..." }` for zero-downtime rotation)
-  - `ENABLE_ONBOARDING=true|false`
-  - `ENABLE_ONBOARDING_AI_WELCOME=false|true`
-  - `TRIAL_PLAN_SLUG`, `TRIAL_DAYS=7`, `TRIAL_CREDITS=5`
+- **In-Code Onboarding Settings:** `ONBOARDING_SETTINGS` in `server/src/modules/onboarding/onboarding.config.js` configures `enabled` (`true`), `aiWelcomeEnabled` (`false`), `trialPlanSlug` (`free-trial-7d`), `trialDays` (`7`), `trialCredits` (`5`), and `encryptionKeyVersion` (`1`) directly in code without extra `.env` keys. Limitations encryption derives its 32-byte AES-256-GCM key in `server/src/modules/onboarding/onboarding.crypto.js` from existing server credentials.
 
 ---
 
