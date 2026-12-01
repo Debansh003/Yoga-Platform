@@ -1,76 +1,419 @@
-import { useCallback, useEffect, useState } from 'react'
-import { LoaderCircle, AlertCircle, RefreshCw, Inbox } from 'lucide-react'
-import { apiRequest as centralizedApiRequest } from '../../../lib/api'
+import { Link } from 'react-router-dom'
+import {
+  AlertCircle,
+  CheckCircle2,
+  Clock,
+  Inbox,
+  LoaderCircle,
+  Radio,
+  RefreshCw,
+  XCircle,
+} from 'lucide-react'
+import Modal from '../../../components/ui/Modal'
 
-export async function apiRequest(path, options = {}) {
-  return centralizedApiRequest(path, options)
+export function Page({
+  eyebrow = 'TEACHING WORKSPACE',
+  title,
+  description,
+  icon: Icon,
+  actions,
+  children,
+}) {
+  return (
+    <div className="w-full space-y-6 text-text">
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-3.5 min-w-0">
+          {Icon && (
+            <div className="w-11 h-11 rounded-2xl bg-primary-tint text-primary flex items-center justify-center shrink-0 mt-0.5 shadow-2xs">
+              <Icon size={21} />
+            </div>
+          )}
+          <div className="min-w-0">
+            {eyebrow && (
+              <p className="text-[11px] font-bold tracking-[0.2em] uppercase text-primary mb-1">
+                {eyebrow}
+              </p>
+            )}
+            <h1 className="font-heading text-2xl sm:text-3xl font-semibold text-text tracking-tight">
+              {title}
+            </h1>
+            {description && (
+              <p className="mt-1 max-w-2xl text-sm text-muted leading-relaxed">{description}</p>
+            )}
+          </div>
+        </div>
+        {actions && <div className="flex flex-wrap items-center gap-2.5 shrink-0">{actions}</div>}
+      </header>
+
+      {children}
+
+      <footer className="pt-5 border-t border-border-hairline flex flex-col sm:flex-row justify-between gap-2 text-xs text-muted">
+        <p>ZenFlow Instructor Studio</p>
+        <p>Guide with clarity, warmth, and steady presence.</p>
+      </footer>
+    </div>
+  )
 }
 
-export function useApiData(path, initialValue = []) {
-  const [data, setData] = useState(initialValue)
-  const [loading, setLoading] = useState(Boolean(path))
-  const [error, setError] = useState('')
-  const reload = useCallback(async () => {
-    if (!path) return
-    setLoading(true)
-    setError('')
-    try { setData(await apiRequest(path)) }
-    catch (err) { setError(err.message || 'Unable to load data') }
-    finally { setLoading(false) }
-  }, [path])
-  useEffect(() => { reload() }, [reload])
-  return { data, setData, loading, error, reload }
+export function Panel({ title, description, icon: Icon, actions, children, className = '' }) {
+  return (
+    <section
+      className={`rounded-[22px] border border-border bg-surface p-5 sm:p-6 shadow-sm dark:shadow-none ${className}`}
+    >
+      {(title || description || actions) && (
+        <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            {Icon && (
+              <span className="mt-0.5 w-8 h-8 rounded-xl bg-primary-tint text-primary flex items-center justify-center shrink-0">
+                <Icon size={16} />
+              </span>
+            )}
+            <div className="min-w-0">
+              {title && (
+                <h2 className="font-heading text-lg font-semibold text-text leading-snug">
+                  {title}
+                </h2>
+              )}
+              {description && <p className="mt-1 text-sm text-muted">{description}</p>}
+            </div>
+          </div>
+          {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+        </div>
+      )}
+      {children}
+    </section>
+  )
 }
 
-export function useApiAction() {
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
-  const [success, setSuccess] = useState('')
-  const run = async (path, options = {}) => {
-    setLoading(true); setError(''); setSuccess('')
-    try { const result = await apiRequest(path, options); setSuccess('Saved successfully.'); return result }
-    catch (err) { setError(err.message || 'The action could not be completed.'); return null }
-    finally { setLoading(false) }
-  }
-  return { run, loading, error, success, setError, setSuccess }
+const BUTTON_VARIANTS = {
+  primary: 'bg-primary text-on-primary hover:bg-primary-hover shadow-2xs',
+  secondary: 'border border-border-subtle bg-surface text-text hover:bg-elevated',
+  tint: 'bg-primary-tint text-primary hover:opacity-90',
+  danger: 'border border-rose/30 bg-rose-tint text-rose hover:opacity-90',
+  ghost: 'text-muted hover:text-text hover:bg-elevated',
 }
 
-export function Page({ title, description, icon: Icon, actions, children }) {
-  return <main className="min-w-0 space-y-6 p-4 sm:p-6 lg:p-8">
-    <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-      <div className="flex items-start gap-3">{Icon && <span className="rounded-2xl bg-[#E8EFE5] p-3 text-[#47664A]"><Icon size={22}/></span>}<div><h1 className="font-outfit text-2xl font-semibold text-[#29352F] sm:text-3xl">{title}</h1><p className="mt-1 max-w-2xl text-sm text-[#718075]">{description}</p></div></div>
-      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
-    </header>{children}
-  </main>
+export function Button({
+  children,
+  variant = 'primary',
+  size = 'md',
+  className = '',
+  loading = false,
+  disabled,
+  ...props
+}) {
+  const sizing =
+    size === 'sm' ? 'px-3 py-1.5 text-xs rounded-xl' : 'px-4 py-2.5 text-sm rounded-[14px]'
+  const style = BUTTON_VARIANTS[variant] || BUTTON_VARIANTS.primary
+  return (
+    <button
+      disabled={disabled || loading}
+      className={`inline-flex items-center justify-center gap-2 font-semibold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${sizing} ${style} ${className}`}
+      {...props}
+    >
+      {loading && <LoaderCircle size={15} className="animate-spin" />}
+      {children}
+    </button>
+  )
 }
-export function Panel({ title, description, actions, children, className = '' }) {
-  return <section className={`rounded-2xl border border-[#E1E8DE] bg-white p-5 shadow-sm ${className}`}><div className="mb-4 flex flex-wrap items-start justify-between gap-3"><div>{title && <h2 className="font-outfit text-lg font-semibold text-[#29352F]">{title}</h2>}{description && <p className="mt-1 text-sm text-[#7B887D]">{description}</p>}</div>{actions}</div>{children}</section>
+
+export function Field({ label, icon: Icon, hint, className = '', ...props }) {
+  return (
+    <label className={`block space-y-1.5 text-sm font-medium text-text ${className}`}>
+      <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
+        {Icon && <Icon size={13} className="text-primary" />}
+        {label}
+      </span>
+      <input
+        className="w-full rounded-[14px] border border-border-subtle bg-canvas/60 px-3.5 py-2.5 text-sm font-normal text-text placeholder:text-text-subtle outline-none transition-colors focus:border-primary focus:bg-surface focus:ring-2 focus:ring-primary/15"
+        {...props}
+      />
+      {hint && <span className="block text-[11px] font-normal text-muted">{hint}</span>}
+    </label>
+  )
 }
-export function Button({ children, variant = 'primary', className = '', ...props }) {
-  const styles = variant === 'primary' ? 'bg-[#47664A] text-white hover:bg-[#38543B]' : variant === 'danger' ? 'border border-red-200 bg-red-50 text-red-700 hover:bg-red-100' : 'border border-[#DCE5D9] bg-white text-[#435347] hover:bg-[#F5F8F3]'
-  return <button className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${styles} ${className}`} {...props}>{children}</button>
+
+export function SelectField({ label, icon: Icon, children, className = '', ...props }) {
+  return (
+    <label className={`block space-y-1.5 text-sm font-medium text-text ${className}`}>
+      <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
+        {Icon && <Icon size={13} className="text-primary" />}
+        {label}
+      </span>
+      <select
+        className="w-full rounded-[14px] border border-border-subtle bg-canvas/60 px-3.5 py-2.5 text-sm font-normal text-text outline-none transition-colors focus:border-primary focus:bg-surface focus:ring-2 focus:ring-primary/15"
+        {...props}
+      >
+        {children}
+      </select>
+    </label>
+  )
 }
-export function Field({ label, className = '', ...props }) {
-  return <label className={`block space-y-1.5 text-sm font-medium text-[#435347] ${className}`}>{label}<input className="w-full rounded-xl border border-[#DCE5D9] bg-white px-3 py-2.5 font-normal outline-none focus:border-[#789779] focus:ring-2 focus:ring-[#E5EEE2]" {...props}/></label>
+
+export function TextAreaField({ label, icon: Icon, hint, className = '', ...props }) {
+  return (
+    <label className={`block space-y-1.5 text-sm font-medium text-text ${className}`}>
+      <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
+        {Icon && <Icon size={13} className="text-primary" />}
+        {label}
+      </span>
+      <textarea
+        className="w-full rounded-[14px] border border-border-subtle bg-canvas/60 p-3.5 text-sm font-normal text-text placeholder:text-text-subtle outline-none transition-colors focus:border-primary focus:bg-surface focus:ring-2 focus:ring-primary/15"
+        {...props}
+      />
+      {hint && <span className="block text-[11px] font-normal text-muted">{hint}</span>}
+    </label>
+  )
 }
-export function SelectField({ label, children, className = '', ...props }) {
-  return <label className={`block space-y-1.5 text-sm font-medium text-[#435347] ${className}`}>{label}<select className="w-full rounded-xl border border-[#DCE5D9] bg-white px-3 py-2.5 font-normal outline-none focus:border-[#789779]" {...props}>{children}</select></label>
-}
-export function Notice({ children, type = 'error' }) {
+
+export function Notice({ children, type = 'error', className = '' }) {
   if (!children) return null
-  return <div role="status" className={`flex items-start gap-2 rounded-xl p-3 text-sm ${type === 'error' ? 'bg-red-50 text-red-700' : 'bg-[#EDF5EA] text-[#426247]'}`}>{type === 'error' ? <AlertCircle size={17}/> : null}<span>{children}</span></div>
+  const isError = type === 'error'
+  return (
+    <div
+      role="status"
+      className={`mt-3 flex items-start gap-2.5 rounded-[14px] border p-3.5 text-sm ${
+        isError
+          ? 'border-rose/25 bg-rose-tint text-rose'
+          : 'border-primary/25 bg-primary-tint text-primary'
+      } ${className}`}
+    >
+      {isError ? (
+        <AlertCircle size={17} className="shrink-0 mt-0.5" />
+      ) : (
+        <CheckCircle2 size={17} className="shrink-0 mt-0.5" />
+      )}
+      <span>{children}</span>
+    </div>
+  )
 }
-export function DataState({ loading, error, empty, onRetry }) {
-  if (loading) return <div className="flex items-center justify-center gap-2 py-12 text-sm text-[#718075]"><LoaderCircle className="animate-spin" size={18}/> Loading…</div>
-  if (error) return <div className="space-y-3 py-8 text-center"><Notice>{error}</Notice><Button variant="secondary" onClick={onRetry}><RefreshCw size={15}/> Try again</Button></div>
-  if (empty) return <div className="flex flex-col items-center py-10 text-center text-[#879388]"><Inbox size={28}/><p className="mt-2 text-sm">No records to display yet.</p></div>
+
+const STATUS_STYLES = {
+  LIVE: { cls: 'bg-rose-tint text-rose border-rose/25', icon: Radio, pulse: true },
+  SCHEDULED: { cls: 'bg-teal-tint text-teal border-teal/25', icon: Clock },
+  COMPLETED: { cls: 'bg-primary-tint text-primary border-primary/25', icon: CheckCircle2 },
+  ATTENDED: { cls: 'bg-primary-tint text-primary border-primary/25', icon: CheckCircle2 },
+  PAID: { cls: 'bg-primary-tint text-primary border-primary/25', icon: CheckCircle2 },
+  ACTIVE: { cls: 'bg-primary-tint text-primary border-primary/25', icon: CheckCircle2 },
+  READY: { cls: 'bg-primary-tint text-primary border-primary/25', icon: CheckCircle2 },
+  LATE: { cls: 'bg-amber-tint text-amber border-amber/25', icon: Clock },
+  PENDING: { cls: 'bg-amber-tint text-amber border-amber/25', icon: Clock },
+  EXCUSED: { cls: 'bg-teal-tint text-teal border-teal/25', icon: CheckCircle2 },
+  PROCESSING: { cls: 'bg-amber-tint text-amber border-amber/25', icon: LoaderCircle },
+  CANCELLED: { cls: 'bg-elevated text-muted border-border', icon: XCircle },
+  MISSED: { cls: 'bg-rose-tint text-rose border-rose/25', icon: XCircle },
+  FAILED: { cls: 'bg-rose-tint text-rose border-rose/25', icon: XCircle },
+  ARCHIVED: { cls: 'bg-elevated text-muted border-border', icon: XCircle },
+}
+
+export function StatusBadge({ status, label }) {
+  const key = String(status || '').toUpperCase()
+  const cfg = STATUS_STYLES[key] || { cls: 'bg-elevated text-muted border-border', icon: null }
+  const StatusIcon = cfg.icon
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tracking-wide ${cfg.cls}`}
+    >
+      {StatusIcon && (
+        <StatusIcon size={12} className={cfg.pulse ? 'animate-pulse' : ''} />
+      )}
+      {label || status || '—'}
+    </span>
+  )
+}
+
+export function FilterTabs({ options, value, onChange }) {
+  return (
+    <div
+      role="tablist"
+      className="inline-flex flex-wrap items-center gap-1.5 rounded-2xl border border-border bg-canvas/70 p-1"
+    >
+      {options.map((opt) => {
+        const active = value === opt.value
+        const Icon = opt.icon
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(opt.value)}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+              active
+                ? 'bg-primary text-on-primary shadow-2xs'
+                : 'text-muted hover:text-text hover:bg-surface/80'
+            }`}
+          >
+            {Icon && <Icon size={13} />}
+            <span>{opt.label}</span>
+            {opt.count !== undefined && (
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none ${
+                  active ? 'bg-white/20 text-on-primary' : 'bg-elevated text-muted'
+                }`}
+              >
+                {opt.count}
+              </span>
+            )}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+export function DataState({
+  loading,
+  error,
+  empty,
+  emptyTitle = 'Nothing here yet',
+  emptyDescription = 'Records will appear once studio activity is recorded.',
+  emptyAction,
+  onRetry,
+}) {
+  if (loading) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-2.5 py-12 text-sm text-muted">
+        <LoaderCircle className="animate-spin text-primary" size={22} />
+        <span>Loading studio data…</span>
+      </div>
+    )
+  }
+  if (error) {
+    return (
+      <div className="space-y-3 py-8 text-center">
+        <Notice className="max-w-md mx-auto text-left">{error}</Notice>
+        {onRetry && (
+          <Button variant="secondary" onClick={onRetry}>
+            <RefreshCw size={15} /> Try again
+          </Button>
+        )}
+      </div>
+    )
+  }
+  if (empty) {
+    return (
+      <div className="flex flex-col items-center justify-center py-10 text-center">
+        <div className="w-12 h-12 rounded-2xl bg-elevated text-muted flex items-center justify-center mb-3">
+          <Inbox size={24} />
+        </div>
+        <p className="font-heading text-base font-semibold text-text">{emptyTitle}</p>
+        <p className="mt-1 max-w-sm text-xs text-muted">{emptyDescription}</p>
+        {emptyAction && <div className="mt-4">{emptyAction}</div>}
+      </div>
+    )
+  }
   return null
 }
-export function Metric({ label, value, detail, icon: Icon }) {
-  return <div className="rounded-2xl border border-[#E1E8DE] bg-white p-4"><div className="flex items-center justify-between text-sm text-[#718075]"><span>{label}</span>{Icon && <Icon size={18}/>}</div><p className="mt-3 font-outfit text-2xl font-semibold text-[#29352F]">{value ?? '—'}</p>{detail && <p className="mt-1 text-xs text-[#879388]">{detail}</p>}</div>
+
+const TONE_CLASSES = {
+  sage: 'bg-primary-tint text-primary',
+  amber: 'bg-amber-tint text-amber',
+  teal: 'bg-teal-tint text-teal',
+  rose: 'bg-rose-tint text-rose',
 }
+
+export function Metric({ label, value, detail, trend, icon: Icon, tone = 'sage', to }) {
+  const toneClass = TONE_CLASSES[tone] || TONE_CLASSES.sage
+  const card = (
+    <div
+      className={`h-full rounded-[20px] border border-border bg-surface p-5 shadow-sm dark:shadow-none transition-all ${
+        to ? 'hover:border-primary/50 hover:-translate-y-0.5' : ''
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${toneClass}`}>
+          {Icon && <Icon size={19} />}
+        </div>
+        {trend && (
+          <span className="rounded-full bg-elevated px-2.5 py-1 text-[11px] font-semibold text-muted">
+            {trend}
+          </span>
+        )}
+      </div>
+      <p className="mt-4 font-heading text-2xl font-semibold text-text">{value ?? '—'}</p>
+      <p className="mt-1 text-xs font-medium text-muted">{label}</p>
+      {detail && <p className="mt-1.5 text-[11px] text-text-subtle">{detail}</p>}
+    </div>
+  )
+
+  return to ? (
+    <Link to={to} className="block h-full">
+      {card}
+    </Link>
+  ) : (
+    card
+  )
+}
+
 export function DataTable({ columns, rows, emptyText = 'No records found.' }) {
-  if (!rows?.length) return <div className="py-8 text-center text-sm text-[#879388]">{emptyText}</div>
-  return <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-left text-sm"><thead><tr className="border-b border-[#E8EDE6] text-xs uppercase tracking-wide text-[#829084]">{columns.map(c=><th key={c.key} className="px-3 py-3 font-semibold">{c.label}</th>)}</tr></thead><tbody>{rows.map((row,i)=><tr key={row.id ?? i} className="border-b border-[#F0F3EE] last:border-0">{columns.map(c=><td key={c.key} className="px-3 py-3 text-[#4F5D52]">{c.render ? c.render(row) : (row[c.key] ?? '—')}</td>)}</tr>)}</tbody></table></div>
+  if (!rows?.length) {
+    return <div className="py-8 text-center text-sm text-muted">{emptyText}</div>
+  }
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[620px] text-left text-sm">
+        <thead>
+          <tr className="border-b border-border-hairline text-[11px] uppercase tracking-wider text-text-subtle">
+            {columns.map((column) => (
+              <th key={column.key} className="px-3 py-3 font-semibold">
+                {column.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border-hairline">
+          {rows.map((row, index) => (
+            <tr
+              key={row.id ?? index}
+              className="hover:bg-elevated/60 transition-colors"
+            >
+              {columns.map((column) => (
+                <td key={column.key} className="px-3 py-3.5 text-text align-middle">
+                  {column.render ? column.render(row) : (row[column.key] ?? '—')}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
 }
-export function EmptyHint({ children }) { return <p className="rounded-xl bg-[#F6F8F4] p-4 text-sm leading-6 text-[#718075]">{children}</p> }
+
+export function ConfirmDialog({
+  isOpen,
+  onClose,
+  onConfirm,
+  title,
+  description,
+  confirmLabel = 'Confirm',
+  variant = 'danger',
+  loading = false,
+  children,
+}) {
+  return (
+    <Modal isOpen={isOpen} onClose={onClose} title={title}>
+      <div className="space-y-4">
+        {description && <p className="text-sm text-muted leading-relaxed">{description}</p>}
+        {children}
+        <div className="flex flex-wrap justify-end gap-2.5 pt-2">
+          <Button type="button" variant="secondary" onClick={onClose} disabled={loading}>
+            Cancel
+          </Button>
+          <Button type="button" variant={variant} onClick={onConfirm} loading={loading}>
+            {confirmLabel}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+export function EmptyHint({ children }) {
+  return (
+    <p className="rounded-[14px] border border-border-hairline bg-elevated/70 p-4 text-sm leading-6 text-muted">
+      {children}
+    </p>
+  )
+}
