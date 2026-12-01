@@ -4,7 +4,7 @@ import { Navigate, Outlet } from 'react-router-dom'
 import { supabase } from '../services/supabase'
 import AppShell from '../components/student/AppShell'
 import { QueryProvider } from '../components/providers/QueryProvider'
-import { I18nProvider } from '../lib/i18n'
+import { I18nProvider } from '../lib/i18n/I18nProvider'
 import { ToastProvider } from '../components/dashboard/shared/Toast'
 import { api } from '../lib/api'
 
