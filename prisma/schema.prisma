@@ -102,6 +102,19 @@ enum DiscountType {
   FIXED
 }
 
+enum OnboardingStatus {
+  IN_PROGRESS
+  COMPLETED
+  SKIPPED
+}
+
+enum OutboxJobStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
 enum ClassStyle {
   HATHA
   VINYASA
@@ -296,11 +309,25 @@ model User {
   locale        Locale    @default(en)
 
   // Onboarding quiz
-  experienceLevel     ExperienceLevel?
-  goals               String[] // e.g. ["flexibility","stress_relief"]
-  preferredStyles     ClassStyle[]
-  injuries            String?          @db.Text // encrypt at application level
-  onboardingCompleted Boolean          @default(false)
+  experienceLevel      ExperienceLevel?
+  goals                String[] // e.g. ["flexibility","stress_relief"]
+  preferredStyles      ClassStyle[]
+  preferredTimes       String[]         @default([])
+  preferredDays        Int[]            @default([])
+  weeklyGoal           Int?
+  injuries             String?          @db.Text // AES-256-GCM encrypted envelope at application level
+  onboardingCompleted  Boolean          @default(false)
+  trialStartedAt       DateTime?
+  trialEndsAt          DateTime?
+  firstBookingAt       DateTime?
+  welcomeDismissedAt   DateTime?
+  checklistDismissedAt DateTime?
+  marketingOptIn       Boolean          @default(false)
+  marketingOptInAt     DateTime?
+  whatsappOptIn        Boolean          @default(false)
+  whatsappOptInAt      DateTime?
+  pendingReferralCode  String?
+  pendingGiftCode      String?
 
   referralCode       String  @unique @default(cuid())
   stripeCustomerId   String? @unique
@@ -345,9 +372,68 @@ model User {
   attendanceDisputesResolved AttendanceDispute[] @relation("DisputeResolvedBy")
   sessionChatMessages    SessionChatMessage[]
   subscriptionEvents     SubscriptionEvent[]
+  onboardingProgress     OnboardingProgress?
+  activationEvents       ActivationEvent[]
 
   @@index([role])
   @@index([createdAt])
+}
+
+model OnboardingProgress {
+  id          String           @id @default(cuid())
+  userId      String           @unique
+  flowVersion Int              @default(1)
+  status      OnboardingStatus @default(IN_PROGRESS)
+  currentStep String           @default("welcome")
+  startedAt   DateTime         @default(now())
+  completedAt DateTime?
+  skippedAt   DateTime?
+  updatedAt   DateTime         @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+}
+
+model ActivationEvent {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String
+  dedupeKey String   @default("once")
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, type, dedupeKey])
+  @@index([type, createdAt])
+}
+
+model TrialClaim {
+  id             String   @id @default(cuid())
+  identifierHash String   @unique
+  identifierType String
+  userId         String
+  claimedAt      DateTime @default(now())
+
+  @@index([userId])
+}
+
+model OutboxJob {
+  id          String          @id @default(cuid())
+  type        String
+  payload     Json
+  status      OutboxJobStatus @default(PENDING)
+  attempts    Int             @default(0)
+  maxAttempts Int             @default(5)
+  runAt       DateTime        @default(now())
+  lockedAt    DateTime?
+  lastError   String?         @db.Text
+  completedAt DateTime?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@index([status, runAt])
 }
 
 // NextAuth (JWT session strategy, so no Session table is needed)
