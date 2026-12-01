@@ -1,6 +1,5 @@
-
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Leaf,
   Mail,
@@ -8,12 +7,37 @@ import {
   Eye,
   EyeOff,
   ArrowRight,
+  Moon,
+  Sun,
 } from 'lucide-react'
 import { supabase } from '../../services/supabase'
 import { api } from '../../lib/api'
+import { validateReturnPath } from '../../lib/returnPath'
+import { useTheme } from '../../hooks/useTheme'
+
+const REF_STORAGE_KEY = 'zenflow_pending_ref'
+const GIFT_STORAGE_KEY = 'zenflow_pending_gift'
+
+async function flushPendingCodesIfAny() {
+  try {
+    const referralCode = sessionStorage.getItem(REF_STORAGE_KEY) || undefined
+    const giftCode = sessionStorage.getItem(GIFT_STORAGE_KEY) || undefined
+    if (!referralCode && !giftCode) return
+    await api.post('/api/me/onboarding/codes', {
+      ...(referralCode ? { referralCode } : {}),
+      ...(giftCode ? { giftCode } : {}),
+    })
+    sessionStorage.removeItem(REF_STORAGE_KEY)
+    sessionStorage.removeItem(GIFT_STORAGE_KEY)
+  } catch {
+    // Non-blocking: user can still proceed
+  }
+}
 
 function AuthPage({ initialTab = 'signin' }) {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const { isDark, toggleTheme } = useTheme()
 
   const [activeTab, setActiveTab] = useState(initialTab)
   const [showPassword, setShowPassword] = useState(false)
@@ -21,10 +45,25 @@ function AuthPage({ initialTab = 'signin' }) {
   const [isLoading, setIsLoading] = useState(false)
 
   const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
+  const [email, setEmail] = useState(searchParams.get('email') || '')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [agreeToTerms, setAgreeToTerms] = useState(true)
+
+  useEffect(() => {
+    const ref = searchParams.get('ref')
+    const gift = searchParams.get('gift')
+    try {
+      if (ref && /^[a-zA-Z0-9_-]{3,64}$/.test(ref.trim())) {
+        sessionStorage.setItem(REF_STORAGE_KEY, ref.trim())
+      }
+      if (gift && /^[a-zA-Z0-9_-]{3,64}$/.test(gift.trim())) {
+        sessionStorage.setItem(GIFT_STORAGE_KEY, gift.trim())
+      }
+    } catch {
+      // ignore storage failures
+    }
+  }, [searchParams])
 
   function changeTab(tab) {
     if (isLoading) return
@@ -38,33 +77,52 @@ function AuthPage({ initialTab = 'signin' }) {
     })
   }
 
+  async function resolvePostAuthDestination() {
+    await flushPendingCodesIfAny()
+    const [meResult, stateResult] = await Promise.all([
+      api.get('/api/me'),
+      api.get('/api/me/state'),
+    ])
+
+    const role = meResult.user?.role?.toUpperCase()
+    if (role === 'ADMIN') return '/admin'
+    if (role === 'INSTRUCTOR') return '/instructor'
+
+    const applicationStatus = meResult.instructorApplication?.approvalStatus
+    if (applicationStatus === 'PENDING') return '/instructor/review'
+    if (applicationStatus === 'REJECTED') return '/instructor/rejected'
+    if (applicationStatus === 'SUSPENDED') return '/instructor/suspended'
+
+    if (stateResult.stage && stateResult.stage !== 'READY') {
+      return stateResult.redirectTo || '/onboarding'
+    }
+
+    const nextParam = searchParams.get('next')
+    return validateReturnPath(nextParam, '/dashboard')
+  }
+
   async function handleSubmit(event) {
     event.preventDefault()
     setNotice('')
 
-    // Common validation
     if (!email.trim() || !password) {
       setNotice('Please enter your email and password.')
       return
     }
 
-    // Signup validation
     if (activeTab === 'signup') {
       if (!name.trim()) {
         setNotice('Please enter your full name.')
         return
       }
-
       if (password.length < 8) {
         setNotice('Password must be at least 8 characters.')
         return
       }
-
       if (password !== confirmPassword) {
         setNotice('Passwords do not match.')
         return
       }
-
       if (!agreeToTerms) {
         setNotice('Please agree to the Terms of Service.')
         return
@@ -75,7 +133,6 @@ function AuthPage({ initialTab = 'signin' }) {
 
     try {
       if (activeTab === 'signin') {
-        // EMAIL AND PASSWORD LOGIN
         const { data, error } = await supabase.auth.signInWithPassword({
           email: email.trim(),
           password,
@@ -91,29 +148,9 @@ function AuthPage({ initialTab = 'signin' }) {
           return
         }
 
-        // ROLE-BASED REDIRECTION
-        // ROLE-BASED REDIRECTION — use database role
-const result = await api.get('/api/me')
-
-if (!result.user?.role) {
-  throw new Error('Unable to retrieve your account role.')
-}
-
-const role = result.user.role.toUpperCase()
-
-if (role === 'ADMIN') {
-  navigate('/admin', { replace: true })
-} else if (role === 'INSTRUCTOR') {
-  navigate('/instructor', { replace: true })
-} else {
-  const applicationStatus = result.instructorApplication?.approvalStatus
-  if (applicationStatus === 'PENDING') navigate('/instructor/review', { replace: true })
-  else if (applicationStatus === 'REJECTED') navigate('/instructor/rejected', { replace: true })
-  else if (applicationStatus === 'SUSPENDED') navigate('/instructor/suspended', { replace: true })
-  else navigate('/dashboard', { replace: true })
-}
+        const destination = await resolvePostAuthDestination()
+        navigate(destination, { replace: true })
       } else {
-        // NEW ACCOUNT REGISTRATION
         const { data, error } = await supabase.auth.signUp({
           email: email.trim(),
           password,
@@ -121,7 +158,7 @@ if (role === 'ADMIN') {
             data: {
               full_name: name.trim(),
             },
-            emailRedirectTo: `${window.location.origin}/auth/callback?next=/email-verified`,
+            emailRedirectTo: `${window.location.origin}/auth/callback?next=/onboarding`,
           },
         })
 
@@ -131,31 +168,32 @@ if (role === 'ADMIN') {
         }
 
         if (data.session) {
-          navigate('/dashboard', { replace: true })
+          const destination = await resolvePostAuthDestination()
+          navigate(destination, { replace: true })
         } else {
-          setNotice(
-            'Account created successfully! Please check your email to confirm your account.'
-          )
+          navigate(`/verify-email?email=${encodeURIComponent(email.trim())}`, {
+            replace: true,
+          })
         }
       }
     } catch (error) {
       console.error('Authentication error:', error)
-      setNotice('An unexpected error occurred. Please try again.')
+      setNotice(error.message || 'An unexpected error occurred. Please try again.')
     } finally {
       setIsLoading(false)
     }
   }
 
-  // GOOGLE OAUTH LOGIN
   async function handleGoogleSignIn() {
     setNotice('')
     setIsLoading(true)
 
     try {
+      const nextParam = validateReturnPath(searchParams.get('next'), '/dashboard')
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: `${window.location.origin}/auth/callback?next=/dashboard`,
+          redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextParam)}`,
         },
       })
 
@@ -171,17 +209,16 @@ if (role === 'ADMIN') {
   }
 
   return (
-    <main className="min-h-screen flex flex-col lg:flex-row bg-[#FAF6ED] text-[#29352F]">
-
+    <main className="min-h-screen flex flex-col lg:flex-row bg-canvas text-text transition-colors duration-200">
       {/* Left image panel */}
-      <section className="hidden lg:flex lg:w-1/2 min-h-screen relative flex-col justify-between overflow-hidden bg-[#2D3F33] p-10">
+      <section className="hidden lg:flex lg:w-1/2 min-h-screen relative flex-col justify-between overflow-hidden bg-elevated p-10 border-r border-border">
         <img
-          src="/images/yoga-login.jpg"
+          src="/yoga-login.jpg"
           alt="Peaceful yoga sanctuary"
           className="absolute inset-0 w-full h-full object-cover"
         />
 
-        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/10 to-black/30" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/15 to-black/30" />
 
         <div className="relative z-10 flex items-center gap-3 text-white">
           <div className="w-9 h-9 rounded-full border border-white/70 flex items-center justify-center">
@@ -197,7 +234,7 @@ if (role === 'ADMIN') {
             A LITTLE SPACE FOR YOU
           </p>
 
-          <h2 className="font-outfit text-5xl font-medium leading-tight">
+          <h2 className="font-heading text-5xl font-medium leading-tight">
             Come back to the way you feel.
           </h2>
 
@@ -209,57 +246,63 @@ if (role === 'ADMIN') {
 
       {/* Right authentication panel */}
       <section className="w-full lg:w-1/2 min-h-screen flex flex-col justify-between p-6 sm:p-10 lg:p-14">
-
-        <div className="flex items-center justify-between">
-          <div className="lg:hidden flex items-center gap-2 text-[#47664A]">
+        <div className="flex items-center justify-between gap-3">
+          <div className="lg:hidden flex items-center gap-2 text-primary">
             <Leaf size={22} />
-            <span className="font-outfit text-xs font-bold tracking-[0.2em]">
+            <span className="font-heading text-xs font-bold tracking-[0.2em]">
               ZENFLOW STUDIO
             </span>
           </div>
 
-          <p className="ml-auto text-xs sm:text-sm text-[#6C7B72]">
-            {activeTab === 'signin'
-              ? 'New to the practice?'
-              : 'Already have an account?'}
-            {' '}
+          <div className="ml-auto flex items-center gap-3">
+            <p className="text-xs sm:text-sm text-muted">
+              {activeTab === 'signin'
+                ? 'New to the practice?'
+                : 'Already have an account?'}{' '}
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={() =>
+                  changeTab(activeTab === 'signin' ? 'signup' : 'signin')
+                }
+                className="font-semibold text-text hover:underline disabled:opacity-50"
+              >
+                {activeTab === 'signin' ? 'Create an account' : 'Sign in'}
+              </button>
+            </p>
 
             <button
               type="button"
-              disabled={isLoading}
-              onClick={() =>
-                changeTab(activeTab === 'signin' ? 'signup' : 'signin')
-              }
-              className="font-semibold text-[#29352F] hover:underline disabled:opacity-50"
+              onClick={toggleTheme}
+              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-[12px] border border-border bg-surface text-muted hover:text-text"
             >
-              {activeTab === 'signin' ? 'Create an account' : 'Sign in'}
+              {isDark ? <Sun size={16} /> : <Moon size={16} />}
             </button>
-          </p>
+          </div>
         </div>
 
         <div className="w-full max-w-[420px] mx-auto my-auto py-10">
-
-          <div className="w-12 h-12 rounded-full bg-[#E1EDDD] text-[#35523E] flex items-center justify-center mb-5">
+          <div className="w-12 h-12 rounded-full bg-primary-tint text-primary flex items-center justify-center mb-5">
             <Leaf size={22} />
           </div>
 
-          <p className="text-[11px] font-bold tracking-[0.25em] text-[#607B6A] mb-2">
+          <p className="text-[11px] font-bold tracking-[0.25em] text-primary mb-2">
             YOUR PRACTICE AWAITS
           </p>
 
-          <h1 className="font-outfit text-3xl sm:text-4xl font-semibold mb-2">
+          <h1 className="font-heading text-3xl sm:text-4xl font-semibold mb-2">
             {activeTab === 'signin'
               ? 'Welcome back.'
               : 'Create an account.'}
           </h1>
 
-          <p className="text-sm text-[#6C7B72] mb-8">
+          <p className="text-sm text-muted mb-8">
             {activeTab === 'signin'
               ? 'Sign in to pick up where your practice left off.'
               : 'Join our mindful community and begin your practice today.'}
           </p>
 
-          {/* Authentication tabs */}
           <div className="grid grid-cols-2 mb-7">
             {['signin', 'signup'].map((tab) => (
               <button
@@ -269,8 +312,8 @@ if (role === 'ADMIN') {
                 onClick={() => changeTab(tab)}
                 className={`pb-3 text-sm border-b-2 transition-colors ${
                   activeTab === tab
-                    ? 'border-[#47664A] text-[#29352F] font-semibold'
-                    : 'border-[#D1DBCF] text-[#6C7B72]'
+                    ? 'border-primary text-text font-semibold'
+                    : 'border-border-subtle text-muted'
                 }`}
               >
                 {tab === 'signin' ? 'Sign in' : 'Create account'}
@@ -278,27 +321,24 @@ if (role === 'ADMIN') {
             ))}
           </div>
 
-          {/* Authentication messages */}
           {notice && (
             <div
               role="status"
-              className="mb-5 p-3 rounded-xl text-xs bg-[#EDF5EE] border border-[#CDE5D1] text-[#2D5A37]"
+              className="mb-5 p-3 rounded-[14px] text-xs bg-primary-tint/60 border border-primary/30 text-text"
             >
               {notice}
             </div>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
-
-            {/* Full name */}
             {activeTab === 'signup' && (
               <div>
                 <label className="block text-sm font-medium mb-2">
                   Full name
                 </label>
 
-                <div className="flex items-center gap-3 bg-[#FAF6EE] border border-[#D1DBCF] rounded-xl px-4 py-3">
-                  <Leaf size={17} className="text-[#637063]" />
+                <div className="flex items-center gap-3 bg-elevated border border-border-subtle rounded-[14px] px-4 py-3 focus-within:ring-2 focus-within:ring-primary">
+                  <Leaf size={17} className="text-muted" />
 
                   <input
                     type="text"
@@ -307,20 +347,19 @@ if (role === 'ADMIN') {
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     required
-                    className="w-full bg-transparent outline-none text-sm"
+                    className="w-full bg-transparent outline-none text-sm text-text placeholder:text-text-subtle"
                   />
                 </div>
               </div>
             )}
 
-            {/* Email */}
             <div>
               <label className="block text-sm font-medium mb-2">
                 Email address
               </label>
 
-              <div className="flex items-center gap-3 bg-[#FAF6EE] border border-[#D1DBCF] rounded-xl px-4 py-3">
-                <Mail size={17} className="text-[#637063]" />
+              <div className="flex items-center gap-3 bg-elevated border border-border-subtle rounded-[14px] px-4 py-3 focus-within:ring-2 focus-within:ring-primary">
+                <Mail size={17} className="text-muted" />
 
                 <input
                   type="email"
@@ -329,19 +368,18 @@ if (role === 'ADMIN') {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
-                  className="w-full bg-transparent outline-none text-sm"
+                  className="w-full bg-transparent outline-none text-sm text-text placeholder:text-text-subtle"
                 />
               </div>
             </div>
 
-            {/* Password */}
             <div>
               <label className="block text-sm font-medium mb-2">
                 Password
               </label>
 
-              <div className="flex items-center gap-3 bg-[#FAF6EE] border border-[#D1DBCF] rounded-xl px-4 py-3">
-                <Lock size={17} className="text-[#637063]" />
+              <div className="flex items-center gap-3 bg-elevated border border-border-subtle rounded-[14px] px-4 py-3 focus-within:ring-2 focus-within:ring-primary">
+                <Lock size={17} className="text-muted" />
 
                 <input
                   type={showPassword ? 'text' : 'password'}
@@ -355,20 +393,20 @@ if (role === 'ADMIN') {
                   onChange={(e) => setPassword(e.target.value)}
                   required
                   minLength={activeTab === 'signup' ? 8 : undefined}
-                  className="w-full bg-transparent outline-none text-sm"
+                  className="w-full bg-transparent outline-none text-sm text-text placeholder:text-text-subtle"
                 />
 
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="text-muted hover:text-text"
                 >
                   {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
                 </button>
               </div>
             </div>
 
-            {/* Confirm password */}
             {activeTab === 'signup' && (
               <>
                 <div>
@@ -376,8 +414,8 @@ if (role === 'ADMIN') {
                     Confirm password
                   </label>
 
-                  <div className="flex items-center gap-3 bg-[#FAF6EE] border border-[#D1DBCF] rounded-xl px-4 py-3">
-                    <Lock size={17} className="text-[#637063]" />
+                  <div className="flex items-center gap-3 bg-elevated border border-border-subtle rounded-[14px] px-4 py-3 focus-within:ring-2 focus-within:ring-primary">
+                    <Lock size={17} className="text-muted" />
 
                     <input
                       type="password"
@@ -386,18 +424,17 @@ if (role === 'ADMIN') {
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       required
-                      className="w-full bg-transparent outline-none text-sm"
+                      className="w-full bg-transparent outline-none text-sm text-text placeholder:text-text-subtle"
                     />
                   </div>
                 </div>
 
-                {/* Terms and conditions */}
-                <label className="flex items-start gap-2 text-xs text-[#6C7B72]">
+                <label className="flex items-start gap-2 text-xs text-muted">
                   <input
                     type="checkbox"
                     checked={agreeToTerms}
                     onChange={(e) => setAgreeToTerms(e.target.checked)}
-                    className="mt-0.5 accent-[#47664A]"
+                    className="mt-0.5 accent-primary"
                   />
 
                   <span>
@@ -407,7 +444,6 @@ if (role === 'ADMIN') {
               </>
             )}
 
-            {/* Forgot password */}
             {activeTab === 'signin' && (
               <div className="text-right">
                 <button
@@ -415,18 +451,17 @@ if (role === 'ADMIN') {
                   onClick={() =>
                     setNotice('Password reset will be connected in a later step.')
                   }
-                  className="text-xs font-medium text-[#47664A] hover:underline"
+                  className="text-xs font-medium text-primary hover:underline"
                 >
                   Forgot password?
                 </button>
               </div>
             )}
 
-            {/* Submit */}
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full py-3.5 px-6 rounded-xl bg-[#47664A] hover:bg-[#3B563E] disabled:opacity-60 disabled:cursor-not-allowed text-white font-medium text-sm flex items-center justify-center gap-2 transition-colors"
+              className="w-full min-h-[48px] py-3.5 px-6 rounded-[14px] bg-primary hover:bg-primary-hover disabled:opacity-60 disabled:cursor-not-allowed text-on-primary font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
             >
               {isLoading
                 ? 'Please wait...'
@@ -438,29 +473,27 @@ if (role === 'ADMIN') {
             </button>
           </form>
 
-          {/* Divider */}
           <div className="relative my-7 text-center">
             <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-[#E4DFD5]" />
+              <div className="w-full border-t border-border" />
             </div>
 
-            <span className="relative bg-[#FAF6ED] px-4 text-xs text-[#8A978F]">
+            <span className="relative bg-canvas px-4 text-xs text-text-subtle">
               or continue with
             </span>
           </div>
 
-          {/* Google authentication */}
           <button
             type="button"
             disabled={isLoading}
             onClick={handleGoogleSignIn}
-            className="w-full py-3 rounded-xl border border-[#D1DBCF] bg-[#FAF6EE] text-sm font-medium hover:bg-[#F3EFE5] disabled:opacity-60 transition-colors"
+            className="w-full min-h-[44px] py-3 rounded-[14px] border border-border-subtle bg-surface text-text text-sm font-medium hover:bg-elevated disabled:opacity-60 transition-colors"
           >
             {isLoading ? 'Please wait...' : 'Continue with Google'}
           </button>
         </div>
 
-        <p className="text-center text-[11px] text-[#8C9B92] pt-4">
+        <p className="text-center text-[11px] text-text-subtle pt-4">
           Move with intention · ZenFlow Mindful Sanctuary · All rights reserved.
         </p>
       </section>

@@ -1,4 +1,5 @@
 
+import { Suspense, lazy } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 
 import Home from '../pages/Home'
@@ -10,6 +11,11 @@ import RoutePlaceholder from '../pages/RoutePlaceholder'
 import StudentLayout from '../layouts/StudentLayout'
 import InstructorLayout from '../layouts/InstructorLayout'
 import AdminLayout from '../layouts/AdminLayout'
+import OnboardingGuard from '../components/onboarding/OnboardingGuard'
+
+const VerifyEmail = lazy(() => import('../pages/VerifyEmail'))
+const Onboarding = lazy(() => import('../pages/Onboarding'))
+const Welcome = lazy(() => import('../pages/Welcome'))
 
 // Student pages
 import Dashboard from '../pages/Dashboard'
@@ -75,6 +81,38 @@ function AppRoutes() {
         element={<Navigate to="/email-verified" replace />}
       />
       <Route path="/auth/callback" element={<AuthCallback />} />
+
+      {/* Post-signup onboarding routes (lazy-loaded) */}
+      <Route
+        path="/verify-email"
+        element={
+          <OnboardingGuard mode="verify-email">
+            <Suspense fallback={<div className="min-h-screen bg-canvas" />}>
+              <VerifyEmail />
+            </Suspense>
+          </OnboardingGuard>
+        }
+      />
+      <Route
+        path="/onboarding"
+        element={
+          <OnboardingGuard mode="onboarding">
+            <Suspense fallback={<div className="min-h-screen bg-canvas" />}>
+              <Onboarding />
+            </Suspense>
+          </OnboardingGuard>
+        }
+      />
+      <Route
+        path="/welcome"
+        element={
+          <OnboardingGuard mode="welcome">
+            <Suspense fallback={<div className="min-h-screen bg-canvas" />}>
+              <Welcome />
+            </Suspense>
+          </OnboardingGuard>
+        }
+      />
 
       <Route
         path="/instructor/review"

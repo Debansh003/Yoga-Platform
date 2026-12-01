@@ -1,16 +1,15 @@
-
 import { useEffect, useState } from 'react'
 import { Navigate, Outlet } from 'react-router-dom'
 import { supabase } from '../services/supabase'
 import AppShell from '../components/student/AppShell'
-import { QueryProvider } from '../components/providers/QueryProvider'
-import { I18nProvider } from '../lib/i18n/I18nProvider'
-import { ToastProvider } from '../components/dashboard/shared/Toast'
+import OnboardingGuard from '../components/onboarding/OnboardingGuard'
 import { api } from '../lib/api'
+import { useI18n } from '../hooks/useI18n'
 
 export default function StudentLayout() {
   const [status, setStatus] = useState('loading')
   const [userData, setUserData] = useState(null)
+  const { setLocale, setTimezone } = useI18n()
 
   useEffect(() => {
     let active = true
@@ -72,6 +71,8 @@ export default function StudentLayout() {
 
         if (active) {
           setUserData(result.user)
+          if (result.user.locale) setLocale(result.user.locale, { sync: false })
+          if (result.user.timezone) setTimezone(result.user.timezone, { sync: false })
           setStatus('ready')
         }
       } catch (error) {
@@ -88,12 +89,12 @@ export default function StudentLayout() {
     return () => {
       active = false
     }
-  }, [])
+  }, [setLocale, setTimezone])
 
   if (status === 'loading') {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[var(--bg-canvas)]">
-        <p className="text-sm text-[var(--text-muted)]">Loading your dashboard...</p>
+      <div className="min-h-screen flex items-center justify-center bg-canvas">
+        <p className="text-sm text-muted">Loading your dashboard...</p>
       </div>
     )
   }
@@ -109,19 +110,19 @@ export default function StudentLayout() {
 
   if (status === 'error') {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[var(--bg-canvas)] p-6">
-        <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-canvas p-6">
+        <h2 className="text-lg font-semibold text-text">
           Unable to load your dashboard
         </h2>
 
-        <p className="text-sm text-[var(--text-muted)] text-center">
+        <p className="text-sm text-muted text-center">
           Please check your connection and try again.
         </p>
 
         <button
           type="button"
           onClick={() => window.location.reload()}
-          className="px-4 py-2 rounded-xl bg-[var(--primary-sage)] text-white text-sm font-semibold"
+          className="px-4 py-2 rounded-[14px] bg-primary text-on-primary text-sm font-semibold"
         >
           Retry
         </button>
@@ -130,17 +131,10 @@ export default function StudentLayout() {
   }
 
   return (
-    <QueryProvider>
-      <I18nProvider
-        initialLocale={userData.locale || 'en'}
-        initialTimezone={userData.timezone || 'Asia/Kolkata'}
-      >
-        <ToastProvider>
-          <AppShell user={userData}>
-            <Outlet />
-          </AppShell>
-        </ToastProvider>
-      </I18nProvider>
-    </QueryProvider>
+    <OnboardingGuard mode="dashboard">
+      <AppShell user={userData}>
+        <Outlet />
+      </AppShell>
+    </OnboardingGuard>
   )
 }
