@@ -10,7 +10,8 @@
     "test": "node --test",
     "test:gemini": "node server/scripts/gemini-connectivity.js",
     "preview": "vite preview",
-    "server": "node server/src/index.js"
+    "server": "node server/src/index.js",
+    "worker": "node server/src/worker.js"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
