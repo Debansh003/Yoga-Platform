@@ -23,12 +23,12 @@
   --text-subtle: #8A978F;
 
   /* Primary brand */
-  --primary-sage: #47664A;
+  --primary-sage: #48684B;
   --primary-hover: #3B563E;
   --on-primary: #FFFFFF;
 
   /* Sage accents */
-  --sage-tint: #E1EDDD;
+  --sage-tint: #DCE9D8;
   --sage-tint-icon: #35523E;
 
   /* Status colours */
@@ -106,29 +106,41 @@
   --font-heading: var(--font-heading);
 
   --color-canvas: var(--bg-canvas);
+  --color-background: var(--bg-canvas);
   --color-surface: var(--bg-surface);
   --color-elevated: var(--bg-elevated);
 
+  --color-border: var(--border-hairline);
   --color-border-subtle: var(--border-subtle);
   --color-border-hairline: var(--border-hairline);
 
+  --color-text: var(--text-primary);
   --color-text-main: var(--text-primary);
+  --color-muted: var(--text-muted);
   --color-text-muted: var(--text-muted);
   --color-text-subtle: var(--text-subtle);
 
+  --color-primary: var(--primary-sage);
   --color-primary-sage: var(--primary-sage);
   --color-primary-hover: var(--primary-hover);
   --color-on-primary: var(--on-primary);
 
+  --color-primary-tint: var(--sage-tint);
   --color-sage-tint: var(--sage-tint);
   --color-sage-tint-icon: var(--sage-tint-icon);
 
+  --color-amber: var(--accent-amber);
+  --color-amber-tint: var(--accent-amber-tint);
   --color-accent-amber: var(--accent-amber);
   --color-accent-amber-tint: var(--accent-amber-tint);
 
+  --color-teal: var(--info-teal);
+  --color-teal-tint: var(--info-teal-tint);
   --color-info-teal: var(--info-teal);
   --color-info-teal-tint: var(--info-teal-tint);
 
+  --color-rose: var(--negative-rose);
+  --color-rose-tint: var(--negative-rose-tint);
   --color-negative-rose: var(--negative-rose);
   --color-negative-rose-tint: var(--negative-rose-tint);
 

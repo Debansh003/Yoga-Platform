@@ -1,5 +1,5 @@
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard,
@@ -26,6 +26,7 @@ import {
 } from 'lucide-react'
 
 import { supabase } from '../../../services/supabase'
+import { useTheme } from '../../../hooks/useTheme'
 
 export default function MobileTabBar({
   user,
@@ -36,28 +37,7 @@ export default function MobileTabBar({
   const navigate = useNavigate()
 
   const [isMoreOpen, setIsMoreOpen] = useState(false)
-  const [isDark, setIsDark] = useState(false)
-
-  // Read the existing theme class.
-  useEffect(() => {
-    setIsDark(document.documentElement.classList.contains('dark'))
-  }, [])
-
-  function toggleTheme() {
-    const nextTheme = !isDark
-
-    setIsDark(nextTheme)
-    document.documentElement.classList.toggle('dark', nextTheme)
-
-    try {
-      localStorage.setItem(
-        'zenflow_theme',
-        nextTheme ? 'dark' : 'light'
-      )
-    } catch {
-      // LocalStorage unavailable
-    }
-  }
+  const { isDark, toggleTheme } = useTheme()
 
   async function handleSignOut() {
     const { error } = await supabase.auth.signOut()
