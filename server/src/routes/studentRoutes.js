@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { authenticateSupabaseUser } from '../middleware/auth.js'
 import { getMe, updateMe } from '../controllers/meController.js'
 import { getAttendanceHeatmap } from '../controllers/attendanceHeatmapController.js'
+import { getMyAttendance } from '../controllers/studentAttendanceController.js'
 import { getMyBadges } from '../controllers/badgesController.js'
 import { getMyBookings } from '../controllers/bookingController.js'
 import { getMyMilestones } from '../controllers/milestonesController.js'
@@ -11,6 +12,7 @@ import { getMyNotifications, markAllNotificationsRead, markNotificationRead } fr
 import { getMyPayments } from '../controllers/paymentsController.js'
 import { cancelBooking } from '../controllers/bookingCancelController.js'
 import { bookSession } from '../controllers/sessionBookingController.js'
+import { getStudentMeetingLink } from '../controllers/sessionLiveController.js'
 import { createCheckout, verifyCheckoutPayment, markCheckoutFailed } from '../controllers/checkoutController.js'
 import { validateCouponCode } from '../controllers/couponsController.js'
 import { getJournalEntries, createJournalEntry, deleteJournalEntry } from '../controllers/journalController.js'
@@ -64,19 +66,21 @@ router.post('/instructor-applications', submitInstructorApplication)
 router.patch('/instructor-applications/me', updateRejectedInstructorApplication)
 
 router.patch('/me', updateMe)
-router.get('/me/attendance/heatmap', getAttendanceHeatmap)
+router.get('/me/attendance', (req, res) => getMyAttendance(req, res))
+router.get('/me/attendance/heatmap', (req, res) => getAttendanceHeatmap(req, res))
 router.get('/me/badges', getMyBadges)
 router.get('/me/bookings', getMyBookings)
-router.get('/me/milestones', getMyMilestones)
-router.get('/me/stats', getMyStats)
-router.get('/me/subscription', getMySubscription)
+router.get('/me/milestones', (req, res) => getMyMilestones(req, res))
+router.get('/me/stats', (req, res) => getMyStats(req, res))
+router.get('/me/subscription', (req, res) => getMySubscription(req, res))
 
 router.get('/notifications', getMyNotifications)
 router.post('/notifications/read-all', markAllNotificationsRead)
 router.patch('/notifications/:id/read', markNotificationRead)
 router.get('/payments', getMyPayments)
 
-router.post('/sessions/:id/book', bookSession)
+router.post('/sessions/:id/book', (req, res) => bookSession(req, res))
+router.post('/sessions/:id/join', (req, res) => getStudentMeetingLink(req, res))
 router.delete('/bookings/:id', cancelBooking)
 
 router.post('/checkout', createCheckout)

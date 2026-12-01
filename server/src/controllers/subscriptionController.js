@@ -4,7 +4,7 @@ import prisma from '../config/prisma.js'
  * Express equivalent of the original Next.js GET /api/me/subscription handler.
  * Requires authenticateSupabaseUser and requireRole middleware before this handler.
  */
-export async function getMySubscription(req, res) {
+export async function getMySubscription(req, res, database = prisma) {
   try {
     const dbUser = req.dbUser
 
@@ -12,7 +12,17 @@ export async function getMySubscription(req, res) {
       return res.status(401).json({ error: 'Unauthorized' })
     }
 
-    const subscription = await prisma.subscription.findFirst({
+    const now = new Date()
+    const activeSubscription = await database.subscription.findFirst({
+      where: {
+        userId: dbUser.id,
+        status: { in: ['ACTIVE', 'TRIALING'] },
+        currentPeriodEnd: { gt: now },
+      },
+      include: { plan: true },
+      orderBy: { createdAt: 'desc' },
+    })
+    const subscription = activeSubscription || await database.subscription.findFirst({
       where: { userId: dbUser.id },
       include: { plan: true },
       orderBy: { createdAt: 'desc' },
@@ -36,6 +46,9 @@ export async function getMySubscription(req, res) {
     }
 
     const renewalDate = subscription.currentPeriodEnd
+    const isExpired = subscription.currentPeriodEnd <= now &&
+      ['ACTIVE', 'TRIALING'].includes(subscription.status)
+    const effectiveStatus = isExpired ? 'EXPIRED' : subscription.status
     const trialEndsInDays = subscription.trialEndsAt
       ? Math.max(
           0,
@@ -66,20 +79,22 @@ export async function getMySubscription(req, res) {
       },
       subscription: {
         id: subscription.id,
-        status: subscription.status,
+        status: effectiveStatus,
         plan: planPayload,
         creditsRemaining: subscription.creditsRemaining,
         currentPeriodStart: subscription.currentPeriodStart.toISOString(),
         currentPeriodEnd: subscription.currentPeriodEnd.toISOString(),
       },
-      history: (await prisma.subscription.findMany({
+      history: (await database.subscription.findMany({
         where: { userId: dbUser.id },
         include: { plan: { select: { name: true, type: true, interval: true, priceInr: true } } },
         orderBy: { createdAt: 'desc' },
         take: 20,
       })).map((entry) => ({
         id: entry.id,
-        status: entry.status,
+        status: entry.currentPeriodEnd <= now && ['ACTIVE', 'TRIALING'].includes(entry.status)
+          ? 'EXPIRED'
+          : entry.status,
         currentPeriodStart: entry.currentPeriodStart.toISOString(),
         currentPeriodEnd: entry.currentPeriodEnd.toISOString(),
         cancelAtPeriodEnd: entry.cancelAtPeriodEnd,
@@ -87,7 +102,7 @@ export async function getMySubscription(req, res) {
       })),
       subscriptionId: subscription.id,
       plan: planPayload,
-      status: subscription.status,
+      status: effectiveStatus,
       renewalDate: renewalDate.toISOString(),
       creditsRemaining: subscription.creditsRemaining, // null for unlimited
       totalCredits: subscription.plan.credits, // null for unlimited

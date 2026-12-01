@@ -25,6 +25,11 @@ import {
   getInstructorResources,
 } from '../controllers/instructorPortalController.js'
 import { getInstructorAttendance } from '../controllers/instructorSessionAttendanceController.js'
+import {
+  updateSessionMeetingLink,
+  startInstructorSession,
+  completeInstructorSession,
+} from '../controllers/sessionLiveController.js'
 
 const router = Router()
 router.use(authenticateSupabaseUser)
@@ -136,6 +141,9 @@ router.put('/payout-details', updateInstructorPayoutDetails)
 router.get('/sessions', getInstructorSessions)
 router.post('/sessions', createInstructorSession)
 router.get('/sessions/:id', getInstructorSessionDetail)
+router.patch('/sessions/:id/meeting-link', (req, res) => updateSessionMeetingLink(req, res))
+router.post('/sessions/:id/start', (req, res) => startInstructorSession(req, res))
+router.post('/sessions/:id/complete', (req, res) => completeInstructorSession(req, res))
 router.get('/attendance', getInstructorAttendance)
 router.get('/sessions/:id/attendance', getInstructorSessionAttendance)
 router.patch('/sessions/:id/attendance', overrideInstructorSessionAttendance)

@@ -134,13 +134,13 @@ export async function getSessions(req, res) {
   }
 }
 
-export async function getSessionDetail(req, res) {
+export async function getSessionDetail(req, res, database = prisma) {
   try {
     const dbUser = req.dbUser
     if (!dbUser?.id) {
       return res.status(401).json({ error: 'Authentication required.' })
     }
-    const session = await prisma.classSession.findUnique({
+    const session = await database.classSession.findUnique({
       where: { id: req.params.id },
       include: {
         class: {
@@ -163,7 +163,7 @@ export async function getSessionDetail(req, res) {
         (await prisma.instructorProfile.findUnique({ where: { userId: dbUser.id }, select: { id: true } }))?.id === session.substituteInstructorId
       )
     } else if (dbUser.role === 'STUDENT') {
-      authorized = Boolean(await prisma.booking.findFirst({
+      authorized = Boolean(await database.booking.findFirst({
         where: {
           sessionId: session.id,
           userId: dbUser.id,

@@ -51,13 +51,13 @@ export async function getMyBookings(req, res) {
           ? 'past'
           : 'upcoming',
       sessionId: booking.sessionId,
+      sessionStatus: booking.session.status,
       classTitle: booking.session.class.title,
       style: booking.session.class.style,
       level: booking.session.class.level,
       durationMin: booking.session.class.durationMin,
       startsAt: booking.session.startsAt.toISOString(),
       endsAt: booking.session.endsAt.toISOString(),
-      videoRoomUrl: booking.session.videoRoomUrl,
       instructor: {
         name: booking.session.class.instructor.user.name,
         avatarUrl: booking.session.class.instructor.user.image,

@@ -35,6 +35,7 @@ const updateMeSchema = z.strictObject({
 })
 
 export async function getMe(req, res) {
+  const now = new Date()
   const { dbUser, authUser } = req
 
   const userWithSubscription = await prisma.user.findUnique({
@@ -44,7 +45,7 @@ export async function getMe(req, res) {
       subscriptions: {
         where: {
           status: { in: ['ACTIVE', 'TRIALING'] },
-          currentPeriodEnd: { gt: new Date() },
+          currentPeriodEnd: { gt: now },
         },
         include: { plan: true },
         orderBy: { createdAt: 'desc' },

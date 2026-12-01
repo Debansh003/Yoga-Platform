@@ -45,7 +45,7 @@ export async function getInstructorSessionDetail(req, res) {
         capacity: session.capacity,
         bookedCount: session.bookedCount || session._count.bookings,
         videoRoomName: null,
-        videoRoomUrl: null,
+        videoRoomUrl: session.videoRoomUrl,
         instructor: {
           name: session.class.instructor.user.name,
           avatarUrl: session.class.instructor.user.image,

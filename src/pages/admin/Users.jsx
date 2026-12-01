@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Eye,
+  Gift,
 } from 'lucide-react'
 import { api } from '../../lib/api'
 
@@ -18,6 +19,8 @@ const ROLES = {
   INSTRUCTOR: 'INSTRUCTOR',
   STUDENT: 'STUDENT',
 }
+const DEFAULT_GRANT_REASON = 'Complimentary access for project demonstration'
+const GRANT_DURATIONS = [30, 90, 180, 365]
 
 export default function Users() {
   const [search, setSearch] = useState('')
@@ -28,6 +31,14 @@ export default function Users() {
   const [detail, setDetail] = useState(null)
   const [page, setPage] = useState(1)
   const [limit] = useState(20)
+  const [grantOpen, setGrantOpen] = useState(false)
+  const [grantEmail, setGrantEmail] = useState('')
+  const [searchedGrantEmail, setSearchedGrantEmail] = useState('')
+  const [grantUser, setGrantUser] = useState(null)
+  const [grantPlanId, setGrantPlanId] = useState('')
+  const [grantDurationDays, setGrantDurationDays] = useState(30)
+  const [grantReason, setGrantReason] = useState(DEFAULT_GRANT_REASON)
+  const [granting, setGranting] = useState(false)
 
   const {
     data,
@@ -49,10 +60,69 @@ export default function Users() {
     },
   })
 
+  const grantUsersQuery = useQuery({
+    queryKey: ['admin-membership-grant-users', searchedGrantEmail],
+    enabled: grantOpen && Boolean(searchedGrantEmail),
+    queryFn: () => {
+      const params = new URLSearchParams({ search: searchedGrantEmail, status: 'ACTIVE', limit: '100' })
+      return api.get(`/api/admin/users?${params.toString()}`)
+    },
+  })
+
+  const grantPlansQuery = useQuery({
+    queryKey: ['admin-membership-grant-plans'],
+    enabled: grantOpen,
+    queryFn: () => api.get('/api/admin/plans'),
+  })
+
   const currentAdminEmail = data?.currentAdminEmail || ''
 
   const users = data?.users || []
+  const exactGrantUsers = (grantUsersQuery.data?.users || []).filter(
+    (user) => user.email?.toLowerCase() === searchedGrantEmail.toLowerCase()
+  )
+  const activeGrantPlans = (grantPlansQuery.data?.plans || []).filter((plan) => plan.isActive)
+  const selectedGrantPlan = activeGrantPlans.find((plan) => plan.id === grantPlanId)
   const pagination = data?.pagination || { page: 1, limit: 20, total: 0, totalPages: 0 }
+
+  function openGrantDialog(user = null) {
+    setGrantUser(user)
+    setGrantEmail(user?.email || '')
+    setSearchedGrantEmail('')
+    setGrantPlanId('')
+    setGrantDurationDays(30)
+    setGrantReason(DEFAULT_GRANT_REASON)
+    setGrantOpen(true)
+    setNotification(null)
+  }
+
+  async function submitMembershipGrant(event) {
+    event.preventDefault()
+    if (!grantUser || !selectedGrantPlan || granting) return
+
+    try {
+      setGranting(true)
+      setNotification(null)
+      const result = await api.post(`/api/admin/users/${grantUser.id}/membership`, {
+        planId: grantPlanId,
+        durationDays: grantDurationDays,
+        reason: grantReason,
+      })
+      setGrantOpen(false)
+      setNotification({
+        type: 'success',
+        text: `Granted ${result.subscription.plan.name} to ${result.user.email} for ${grantDurationDays} days.`,
+      })
+      await refetch()
+    } catch (error) {
+      setNotification({
+        type: 'error',
+        text: error.message || 'Unable to grant membership.',
+      })
+    } finally {
+      setGranting(false)
+    }
+  }
 
   async function handleRoleChange(targetUser, newRole) {
     if (
@@ -197,6 +267,14 @@ export default function Users() {
           <option value="ACTIVE">Active</option>
           <option value="DELETED">Deleted</option>
         </select>
+        <button
+          type="button"
+          onClick={() => openGrantDialog()}
+          className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-[#233D32] px-4 py-2 text-xs font-semibold text-white hover:bg-[#365744]"
+        >
+          <Gift className="h-4 w-4" />
+          Grant membership
+        </button>
       </div>
 
       {/* Loading */}
@@ -395,6 +473,137 @@ export default function Users() {
               </button>
             )}
           </div>
+        </div>
+      )}
+      {grantOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="grant-membership-title">
+          <form onSubmit={submitMembershipGrant} className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
+            <div className="flex items-start justify-between border-b border-[#E9E2D0] pb-4">
+              <div>
+                <h2 id="grant-membership-title" className="font-serif text-xl font-bold text-[#233D32]">Grant complimentary membership</h2>
+                <p className="mt-1 text-xs text-gray-500">This creates a manual membership without processing a payment.</p>
+              </div>
+              <button type="button" onClick={() => setGrantOpen(false)} className="rounded-lg border border-[#E9E2D0] px-3 py-1.5 text-sm">Close</button>
+            </div>
+
+            <div className="space-y-4 py-5">
+              {!grantUser ? (
+                <>
+                  <label htmlFor="grant-user-email" className="block text-sm font-medium text-[#233D32]">Find user by email</label>
+                  <div className="flex gap-2">
+                    <input
+                      id="grant-user-email"
+                      type="email"
+                      required
+                      value={grantEmail}
+                      onChange={(event) => setGrantEmail(event.target.value)}
+                      className="min-w-0 flex-1 rounded-xl border border-[#E9E2D0] bg-[#F8F7F2] px-3 py-2 text-sm"
+                      placeholder="student@example.com"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGrantUser(null)
+                        setSearchedGrantEmail(grantEmail.trim())
+                      }}
+                      disabled={!grantEmail.trim()}
+                      className="rounded-xl border border-[#E9E2D0] px-4 py-2 text-sm font-semibold disabled:opacity-50"
+                    >
+                      Search
+                    </button>
+                  </div>
+                  {grantUsersQuery.isLoading && <p className="text-sm text-gray-500">Searching users…</p>}
+                  {grantUsersQuery.isError && <p role="alert" className="text-sm text-red-700">{grantUsersQuery.error.message}</p>}
+                  {grantUsersQuery.isSuccess && (
+                    exactGrantUsers.length ? (
+                      <div className="max-h-40 space-y-2 overflow-y-auto">
+                        {exactGrantUsers.map((user) => (
+                          <button
+                            key={user.id}
+                            type="button"
+                            onClick={() => setGrantUser(user)}
+                            className="flex w-full items-center justify-between rounded-xl border border-[#E9E2D0] p-3 text-left hover:bg-[#F4F7F4]"
+                          >
+                            <span className="text-sm font-semibold text-[#233D32]">{user.name || 'Unnamed'}</span>
+                            <span className="text-xs text-gray-500">{user.email} · {user.role}</span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : <p className="text-sm text-gray-500">No user found with that exact email address.</p>
+                  )}
+                </>
+              ) : (
+                <div className="rounded-xl border border-[#cbd8c8] bg-[#edf3e9] p-3">
+                  <p className="text-xs font-semibold uppercase text-[#58765b]">Selected user</p>
+                  <p className="mt-1 font-semibold text-[#233D32]">{grantUser.name || 'Unnamed'}</p>
+                  <p className="text-sm text-gray-600">{grantUser.email} · {grantUser.role}</p>
+                  <button type="button" onClick={() => setGrantUser(null)} className="mt-2 text-xs font-semibold text-[#47634a] underline">Choose a different user</button>
+                </div>
+              )}
+
+              <label className="block text-sm font-medium text-[#233D32]">
+                Active membership plan
+                <select
+                  required
+                  value={grantPlanId}
+                  onChange={(event) => setGrantPlanId(event.target.value)}
+                  disabled={!grantUser || grantPlansQuery.isLoading}
+                  className="mt-1 w-full rounded-xl border border-[#E9E2D0] bg-[#F8F7F2] px-3 py-2 text-sm disabled:opacity-60"
+                >
+                  <option value="">Select a plan</option>
+                  {activeGrantPlans.map((plan) => (
+                    <option key={plan.id} value={plan.id}>{plan.name} · {plan.type.replaceAll('_', ' ').toLowerCase()}</option>
+                  ))}
+                </select>
+              </label>
+              {grantPlansQuery.isError && <p role="alert" className="text-sm text-red-700">{grantPlansQuery.error.message}</p>}
+              {!grantPlansQuery.isLoading && !grantPlansQuery.isError && activeGrantPlans.length === 0 && (
+                <p className="text-sm text-amber-700">There are no active plans available to grant.</p>
+              )}
+
+              <label className="block text-sm font-medium text-[#233D32]">
+                Access duration
+                <select
+                  value={grantDurationDays}
+                  onChange={(event) => setGrantDurationDays(Number(event.target.value))}
+                  className="mt-1 w-full rounded-xl border border-[#E9E2D0] bg-[#F8F7F2] px-3 py-2 text-sm"
+                >
+                  {GRANT_DURATIONS.map((days) => <option key={days} value={days}>{days} days</option>)}
+                </select>
+              </label>
+
+              <label className="block text-sm font-medium text-[#233D32]">
+                Grant reason
+                <textarea
+                  value={grantReason}
+                  onChange={(event) => setGrantReason(event.target.value)}
+                  maxLength={500}
+                  rows={3}
+                  required
+                  className="mt-1 w-full rounded-xl border border-[#E9E2D0] bg-[#F8F7F2] px-3 py-2 text-sm"
+                />
+              </label>
+
+              <div className="rounded-xl border border-[#E9E2D0] p-3 text-sm">
+                <p className="text-xs font-semibold uppercase text-gray-500">Review before confirming</p>
+                <p className="mt-1"><strong>User:</strong> {grantUser?.email || 'Select a user'}</p>
+                <p><strong>Plan:</strong> {selectedGrantPlan?.name || 'Select a plan'}</p>
+                <p><strong>Duration:</strong> {grantDurationDays} days</p>
+                <p><strong>Reason:</strong> {grantReason.trim() || 'Enter a reason'}</p>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-[#E9E2D0] pt-4">
+              <button type="button" onClick={() => setGrantOpen(false)} className="rounded-xl border border-[#E9E2D0] px-4 py-2 text-sm font-semibold">Cancel</button>
+              <button
+                type="submit"
+                disabled={!grantUser || !selectedGrantPlan || !grantReason.trim() || granting || grantReason.trim().length > 500}
+                className="rounded-xl bg-[#233D32] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              >
+                {granting ? 'Granting…' : 'Confirm grant'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>
