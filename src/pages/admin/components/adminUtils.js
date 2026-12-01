@@ -41,3 +41,44 @@ export function reportMembershipActionFailure(error, action, setNotification, to
   toast.error(`Membership not ${pastTense}`, message)
   return message
 }
+
+export function reportMembershipRefreshFailure(action, error, setNotification, toast) {
+  const pastTense = action === 'grant' ? 'granted' : 'revoked'
+  const message = `Membership was ${pastTense}, but the displayed data could not be refreshed. Refresh the page to see the current state.`
+  setNotification({ type: 'warning', text: message })
+  toast.info(`Membership ${pastTense}; refresh needed`, error?.message || message)
+  return message
+}
+
+export async function runMembershipMutation({
+  mutate,
+  refresh,
+  onSuccess,
+  onMutationFailure,
+  onRefreshSuccess,
+  onRefreshFailure,
+}) {
+  let response
+  try {
+    response = await mutate()
+  } catch (error) {
+    await onMutationFailure(error)
+    return 'mutation-failed'
+  }
+
+  onSuccess(response)
+
+  try {
+    const refreshResults = await refresh()
+    const failedRefresh = (Array.isArray(refreshResults) ? refreshResults : [refreshResults])
+      .find((result) => result?.isError)
+    if (failedRefresh) {
+      throw failedRefresh.error || new Error('The refresh request failed.')
+    }
+    onRefreshSuccess?.()
+    return 'succeeded'
+  } catch (error) {
+    onRefreshFailure(error)
+    return 'refresh-failed'
+  }
+}

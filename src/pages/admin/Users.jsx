@@ -28,7 +28,12 @@ import {
   StatusBadge,
   TextAreaField,
 } from './components/AdminUI'
-import { formatAdminDate, reportMembershipActionFailure } from './components/adminUtils'
+import {
+  formatAdminDate,
+  reportMembershipActionFailure,
+  reportMembershipRefreshFailure,
+  runMembershipMutation,
+} from './components/adminUtils'
 
 const ROLES = {
   ADMIN: 'ADMIN',
@@ -63,6 +68,7 @@ export default function Users() {
   const [revokeTarget, setRevokeTarget] = useState(null)
   const [revokeReason, setRevokeReason] = useState('')
   const [revoking, setRevoking] = useState(false)
+  const [membershipRefreshPending, setMembershipRefreshPending] = useState(false)
 
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['admin-users', search, roleFilter, statusFilter, page, limit],
@@ -135,19 +141,28 @@ export default function Users() {
     try {
       setGranting(true)
       setNotification(null)
-      const result = await api.post(`/api/admin/users/${grantUser.id}/membership`, {
-        planId: grantPlanId,
-        durationDays: grantDurationDays,
-        reason: grantReason,
+      await runMembershipMutation({
+        mutate: () => api.post(`/api/admin/users/${grantUser.id}/membership`, {
+          planId: grantPlanId,
+          durationDays: grantDurationDays,
+          reason: grantReason,
+        }),
+        refresh: () => Promise.all([refetch(), studentMembershipsQuery.refetch()]),
+        onSuccess: (result) => {
+          setGrantOpen(false)
+          const planName = result?.subscription?.plan?.name || selectedGrantPlan?.name || 'membership'
+          const email = result?.user?.email || grantUser?.email || 'the selected student'
+          const message = `Granted ${planName} to ${email} for ${grantDurationDays} days.`
+          setNotification({ type: 'success', text: message })
+          toast.success('Membership granted', message)
+        },
+        onMutationFailure: (error) => {
+          reportMembershipActionFailure(error, 'grant', setNotification, toast)
+        },
+        onRefreshFailure: (error) => {
+          reportMembershipRefreshFailure('grant', error, setNotification, toast)
+        },
       })
-      setGrantOpen(false)
-      const msg = `Granted ${result.subscription.plan.name} to ${result.user.email} for ${grantDurationDays} days.`
-      setNotification({ type: 'success', text: msg })
-      toast.success('Membership granted', msg)
-      await Promise.all([refetch(), studentMembershipsQuery.refetch()])
-    } catch (err) {
-      reportMembershipActionFailure(err, 'grant', setNotification, toast)
-      if (err.status === 409) await studentMembershipsQuery.refetch()
     } finally {
       setGranting(false)
     }
@@ -162,18 +177,31 @@ export default function Users() {
     try {
       setRevoking(true)
       setNotification(null)
-      const result = await api.post(
-        `/api/admin/users/${grantUser.id}/memberships/${revokeTarget.id}/revoke`,
-        { reason: revokeReason },
-      )
-      setRevokeTarget(null)
-      setRevokeReason('')
-      setNotification(null)
-      toast.success('Membership revoked', `${result.subscription.plan.name} access was removed for ${result.user.email}.`)
-      await Promise.all([studentMembershipsQuery.refetch(), refetch()])
-    } catch (err) {
-      reportMembershipActionFailure(err, 'revoke', setNotification, toast)
-      setRevokeTarget(null)
+      setMembershipRefreshPending(false)
+      await runMembershipMutation({
+        mutate: () => api.post(
+          `/api/admin/users/${grantUser.id}/memberships/${revokeTarget.id}/revoke`,
+          { reason: revokeReason },
+        ),
+        refresh: () => Promise.all([studentMembershipsQuery.refetch(), refetch()]),
+        onSuccess: (result) => {
+          setRevokeTarget(null)
+          setRevokeReason('')
+          setMembershipRefreshPending(true)
+          const planName = result?.subscription?.plan?.name || revokeTarget?.plan?.name || 'membership'
+          const email = result?.user?.email || grantUser?.email || 'the selected student'
+          toast.success('Membership revoked', `${planName} access was removed for ${email}.`)
+        },
+        onMutationFailure: (error) => {
+          setRevokeTarget(null)
+          reportMembershipActionFailure(error, 'revoke', setNotification, toast)
+        },
+        onRefreshSuccess: () => setMembershipRefreshPending(false),
+        onRefreshFailure: (error) => {
+          setMembershipRefreshPending(false)
+          reportMembershipRefreshFailure('revoke', error, setNotification, toast)
+        },
+      })
     } finally {
       setRevoking(false)
     }
@@ -678,6 +706,10 @@ export default function Users() {
           {membershipMode === 'REVOKE' && grantUser && (
             <div className="space-y-3">
               {studentMembershipsQuery.isLoading && <p className="text-xs text-muted">Loading memberships…</p>}
+              {!studentMembershipsQuery.isLoading && (membershipRefreshPending ||
+                (studentMembershipsQuery.isFetching && studentMembershipsQuery.isSuccess)) && (
+                <p className="text-xs text-muted">Refreshing memberships…</p>
+              )}
               {studentMembershipsQuery.isError && (
                 <div className="space-y-2">
                   <Notice type="error">{studentMembershipsQuery.error.message || 'Unable to retrieve student memberships.'}</Notice>
@@ -686,7 +718,7 @@ export default function Users() {
                   </Button>
                 </div>
               )}
-              {studentMembershipsQuery.isSuccess && (
+              {studentMembershipsQuery.isSuccess && !studentMembershipsQuery.isFetching && !membershipRefreshPending && (
                 <>
                   {studentMemberships.length === 0 ? (
                     <p className="rounded-xl border border-border-hairline bg-canvas p-3 text-xs text-muted">
