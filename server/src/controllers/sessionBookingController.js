@@ -1,8 +1,9 @@
 import prisma from '../config/prisma.js'
 
-function bookingError(message, statusCode = 400) {
+function bookingError(message, statusCode = 400, code = undefined) {
   const error = new Error(message)
   error.statusCode = statusCode
+  if (code) error.code = code
   return error
 }
 
@@ -16,6 +17,16 @@ export async function bookSession(req, res, database = prisma) {
 
   if (!userId) return res.status(401).json({ error: 'Authentication required.' })
   if (!sessionId) return res.status(400).json({ error: 'Session ID is required.' })
+
+  const isEmailUnverified =
+    (req.authUser && !req.authUser.email_confirmed_at && !req.dbUser?.emailVerified) ||
+    req.dbUser?.emailVerified === null
+  if (isEmailUnverified) {
+    return res.status(403).json({
+      error: 'Please verify your email address before booking a class.',
+      code: 'EMAIL_VERIFICATION_REQUIRED',
+    })
+  }
 
   try {
     const result = await database.$transaction(async (tx) => {
@@ -133,6 +144,30 @@ export async function bookSession(req, res, database = prisma) {
           creditUsed,
         },
       })
+      if (tx.user?.updateMany) {
+        await tx.user.updateMany({
+          where: { id: userId, firstBookingAt: null },
+          data: { firstBookingAt: now },
+        })
+      }
+      if (tx.activationEvent?.upsert) {
+        await tx.activationEvent.upsert({
+          where: {
+            userId_type_dedupeKey: {
+              userId,
+              type: 'first_booking_made',
+              dedupeKey: 'once',
+            },
+          },
+          update: {},
+          create: {
+            userId,
+            type: 'first_booking_made',
+            dedupeKey: 'once',
+            metadata: { sessionId },
+          },
+        })
+      }
       if (waitlistEntry) {
         await tx.waitlistEntry.delete({ where: { id: waitlistEntry.id } })
       }
@@ -164,6 +199,9 @@ export async function bookSession(req, res, database = prisma) {
     }
     const statusCode = Number.isInteger(error?.statusCode) ? error.statusCode : 500
     if (statusCode >= 500) console.error('Booking transaction error:', error)
-    return res.status(statusCode).json({ error: error.message || 'Failed to book this session.' })
+    return res.status(statusCode).json({
+      error: error.message || 'Failed to book this session.',
+      ...(error?.code ? { code: error.code } : {}),
+    })
   }
 }

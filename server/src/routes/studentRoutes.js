@@ -21,14 +21,42 @@ import {
   submitInstructorApplication,
   updateRejectedInstructorApplication,
 } from '../controllers/instructorApplicationController.js'
+import {
+  capturePendingCodes,
+  completeOnboarding,
+  deleteMyLimitations,
+  dismissChecklist,
+  dismissWelcome,
+  getMyOnboarding,
+  getOnboardingConfig,
+  requestVerificationResend,
+  restartOnboarding,
+  saveOnboardingStep,
+  skipOnboarding,
+} from '../controllers/onboardingController.js'
+import { getMyUserState } from '../controllers/userStateController.js'
+import { exportMyData } from '../controllers/exportController.js'
 
 const router = Router()
 
 // Role-neutral identity endpoints must be registered without the STUDENT guard.
 router.get('/me', authenticateSupabaseUser, getMe)
 router.get('/me/dashboard', authenticateSupabaseUser, getMe)
+router.get('/me/state', authenticateSupabaseUser, getMyUserState)
+router.get('/onboarding/config', authenticateSupabaseUser, getOnboardingConfig)
+router.post('/me/verification/resend', authenticateSupabaseUser, requestVerificationResend)
 
 router.use(authenticateSupabaseUser, requireRole('STUDENT'))
+router.get('/me/onboarding', getMyOnboarding)
+router.patch('/me/onboarding/steps/:step', saveOnboardingStep)
+router.post('/me/onboarding/complete', completeOnboarding)
+router.post('/me/onboarding/skip', skipOnboarding)
+router.post('/me/onboarding/restart', restartOnboarding)
+router.post('/me/onboarding/checklist/dismiss', dismissChecklist)
+router.post('/me/onboarding/welcome/dismiss', dismissWelcome)
+router.post('/me/onboarding/codes', capturePendingCodes)
+router.delete('/me/onboarding/limitations', deleteMyLimitations)
+router.get('/me/export', exportMyData)
 router.get('/instructor-applications/me', getMyInstructorApplication)
 router.post('/instructor-applications', submitInstructorApplication)
 router.patch('/instructor-applications/me', updateRejectedInstructorApplication)
