@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import prisma from '../config/prisma.js'
+import { certificatesService } from '../modules/certificates/certificates.service.js'
 
 const disputeResponseSchema = z.object({
   decision: z.enum(['ACCEPT', 'DECLINE']),
@@ -177,6 +178,13 @@ export async function respondToInstructorDispute(req, res) {
           },
         },
       })
+
+      if (decision === 'ACCEPT') {
+        await certificatesService.evaluateMilestones(tx, dispute.studentId, {
+          actorId: req.dbUser.id,
+          reason: 'dispute_accepted',
+        })
+      }
     })
 
     return res.status(200).json({

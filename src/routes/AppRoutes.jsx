@@ -7,6 +7,7 @@ import Login from '../pages/Login'
 import Signup from '../pages/Signup'
 import AuthCallback from '../pages/AuthCallback'
 import EmailVerified from '../pages/EmailVerified'
+import Verify from '../pages/Verify'
 import RoutePlaceholder from '../pages/RoutePlaceholder'
 import StudentLayout from '../layouts/StudentLayout'
 import InstructorLayout from '../layouts/InstructorLayout'
@@ -59,6 +60,7 @@ import {
   AdminHealth,
   AdminClasses,
   AdminAudit,
+  AdminCertificates,
   AdminLogin,
   AdminInstructorApplications,
 } from '../pages/admin'
@@ -73,6 +75,8 @@ function AppRoutes() {
       <Route path="/home" element={<Navigate to="/" replace />} />
       <Route path="/login" element={<Login />} />
       <Route path="/signup" element={<Signup />} />
+      <Route path="/verify" element={<Verify />} />
+      <Route path="/verify/:code" element={<Verify />} />
 
       {/* Authentication */}
       <Route path="/email-verified" element={<EmailVerified />} />
@@ -176,6 +180,7 @@ function AppRoutes() {
         <Route path="payments" element={<AdminPayments />} />
         <Route path="health" element={<AdminHealth />} />
         <Route path="classes" element={<AdminClasses />} />
+        <Route path="certificates" element={<AdminCertificates />} />
         <Route path="audit" element={<AdminAudit />} />
         <Route path="instructor-applications" element={<AdminInstructorApplications />} />
         <Route path="*" element={<RoutePlaceholder />} />

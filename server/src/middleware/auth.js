@@ -60,6 +60,20 @@ async function resolveDatabaseUser(authUser) {
     'ZenFlow Yogi'
   const image = authUser.user_metadata?.avatar_url || authUser.user_metadata?.picture || null
 
+  const existing = await prisma.user.findUnique({ where: { supabaseId: authUser.id } })
+  if (existing) {
+    if (existing.deletedAt) {
+      throw authError('This account has been deactivated.', 403, 'ACCOUNT_DEACTIVATED')
+    }
+    const needsVerifySync = Boolean(
+      emailVerified && authUser.email_confirmed_at && !existing.emailVerified,
+    )
+    const needsAdminPromotion = Boolean(configuredAdmin && existing.role !== 'ADMIN')
+    if (!needsVerifySync && !needsAdminPromotion) {
+      return existing
+    }
+  }
+
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`auth_user:${email}`}, 0))`
 

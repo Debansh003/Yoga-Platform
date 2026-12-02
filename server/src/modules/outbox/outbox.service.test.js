@@ -61,3 +61,22 @@ test('outbox AI welcome strips sensitive fields and falls back to static copy on
   assert.equal(created.length, 1)
   assert.match(created[0].body, /practice profile is ready/i)
 })
+
+test('outbox dispatches certificate.render jobs to certificate renderer', async () => {
+  const dispatched = []
+  const service = new OutboxService({
+    certificateRenderer: async (payload, job) => {
+      dispatched.push({ payload, jobId: job.id })
+      return { rendered: true }
+    },
+  })
+
+  const out = await service.processJob({
+    id: 'job-cert-1',
+    type: 'certificate.render',
+    payload: { certificateId: 'cert-99', userId: 'u-1' },
+  })
+  assert.equal(out.rendered, true)
+  assert.equal(dispatched.length, 1)
+  assert.equal(dispatched[0].payload.certificateId, 'cert-99')
+})

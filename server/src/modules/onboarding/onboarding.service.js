@@ -419,6 +419,7 @@ export class OnboardingService {
       attendances: data.attendances,
       journalEntries: data.journalEntries,
       activationEvents: data.activationEvents,
+      certificates: data.certificates || [],
     }
   }
 }

@@ -24,6 +24,7 @@ const OVERVIEW_REQUESTS = [
   { key: 'bookings', path: '/api/me/bookings?status=upcoming&limit=5', isValid: (body) => Array.isArray(body?.bookings) },
   { key: 'subscription', path: '/api/me/subscription', isValid: (body) => body && Object.hasOwn(body, 'subscription') },
   { key: 'milestones', path: '/api/me/milestones', isValid: (body) => body && Object.hasOwn(body, 'nextMilestone') },
+  { key: 'certificates', path: '/api/me/certificates', isValid: (body) => Array.isArray(body?.certificates) },
   { key: 'badges', path: '/api/me/badges', isValid: (body) => Array.isArray(body?.earned) },
   { key: 'notifications', path: '/api/notifications', isValid: (body) => Array.isArray(body?.notifications) },
   { key: 'heatmap', path: '/api/me/attendance/heatmap?weeks=4', isValid: (body) => body?.days && typeof body.days === 'object' && !Array.isArray(body.days) },
@@ -78,6 +79,7 @@ function Dashboard() {
     bookings: null,
     subscription: null,
     milestones: null,
+    certificates: null,
     badges: null,
     notifications: null,
     heatmap: null,
@@ -215,7 +217,13 @@ function Dashboard() {
     {
       label: 'Achievements',
       key: 'badges',
-      value: overviewLoading.badges ? '…' : overviewErrors.badges ? '—' : overview.badges?.earned?.length ?? '—',
+      value:
+        overviewLoading.badges && overviewLoading.certificates
+          ? '…'
+          : overviewErrors.badges && overviewErrors.certificates
+            ? '—'
+            : (overview.badges?.earned?.length ?? 0) +
+              (overview.certificates?.summary?.issued ?? 0),
       icon: Award,
     },
   ]
@@ -230,6 +238,9 @@ function Dashboard() {
   const upcomingBooking = overview.bookings?.bookings?.[0] || null
   const activeSubscription = overview.subscription?.subscription || null
   const nextMilestone = overview.milestones?.nextMilestone || null
+  const earnedCertificates = (overview.certificates?.certificates || []).filter(
+    (c) => c.status === 'ISSUED',
+  )
   const recentNotifications = overview.notifications?.notifications?.slice(0, 4) || []
 
   return (
@@ -488,27 +499,42 @@ function Dashboard() {
                 Milestone progress unavailable: {overviewErrors.milestones}
               </p>
             ) : nextMilestone ? (
-              <div className="mt-6 flex items-center gap-4">
-                <div className="w-14 h-14 rounded-2xl bg-amber-tint text-amber flex items-center justify-center shrink-0">
-                  <Award size={27} />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="font-semibold text-sm text-text">{nextMilestone.name}</p>
-                  <p className="text-xs text-muted mt-1">
-                    {nextMilestone.current} of {nextMilestone.target} classes
-                  </p>
-                  <div className="mt-2 h-2 rounded-full bg-elevated overflow-hidden">
-                    <div
-                      className="h-2 rounded-full bg-primary"
-                      style={{
-                        width: `${Math.min(100, Math.max(0, nextMilestone.progressPercent || 0))}%`,
-                      }}
-                    />
+              <div className="mt-6 space-y-4">
+                <div className="flex items-center gap-4">
+                  <div className="w-14 h-14 rounded-2xl bg-amber-tint text-amber flex items-center justify-center shrink-0">
+                    <Award size={27} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-sm text-text">{nextMilestone.name}</p>
+                    <p className="text-xs text-muted mt-1">
+                      {nextMilestone.current} of {nextMilestone.target} {nextMilestone.unit || 'classes'}
+                    </p>
+                    <div className="mt-2 h-2 rounded-full bg-elevated overflow-hidden">
+                      <div
+                        className="h-2 rounded-full bg-primary"
+                        style={{
+                          width: `${Math.min(100, Math.max(0, nextMilestone.progressPercent || 0))}%`,
+                        }}
+                      />
+                    </div>
                   </div>
                 </div>
+                {earnedCertificates.length > 0 && (
+                  <p className="text-xs text-muted pt-2 border-t border-border">
+                    {earnedCertificates.length} certificate{earnedCertificates.length === 1 ? '' : 's'} earned · Latest:{' '}
+                    <span className="font-semibold text-text">
+                      {earnedCertificates[0].milestone?.name || earnedCertificates[0].title}
+                    </span>
+                  </p>
+                )}
               </div>
             ) : overview.milestones?.allMilestones?.length ? (
-              <p className="mt-6 text-sm text-muted">All available milestones are complete.</p>
+              <p className="mt-6 text-sm text-muted">
+                All available milestones are complete
+                {earnedCertificates.length > 0
+                  ? ` (${earnedCertificates.length} certificate${earnedCertificates.length === 1 ? '' : 's'} earned).`
+                  : '.'}
+              </p>
             ) : (
               <p className="mt-6 text-sm text-muted">No milestone data is available yet.</p>
             )}

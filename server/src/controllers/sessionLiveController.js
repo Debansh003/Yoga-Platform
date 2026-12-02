@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import prisma from '../config/prisma.js'
+import { certificatesService } from '../modules/certificates/certificates.service.js'
 
 const meetingLinkSchema = z.object({
   meetingUrl: z.string().trim().url().max(2048),
@@ -115,7 +116,12 @@ export async function startInstructorSession(req, res, database = prisma) {
   }
 }
 
-export async function completeInstructorSession(req, res, database = prisma) {
+export async function completeInstructorSession(
+  req,
+  res,
+  database = prisma,
+  certService = certificatesService,
+) {
   if (!req.dbUser?.id) return res.status(401).json({ error: 'Authentication required.' })
 
   try {
@@ -125,11 +131,42 @@ export async function completeInstructorSession(req, res, database = prisma) {
       return res.status(409).json({ error: 'Only live sessions can be completed.' })
     }
 
-    const changed = await database.classSession.updateMany({
-      where: { id: access.session.id, status: 'LIVE' },
-      data: { status: 'COMPLETED' },
+    const runInTx =
+      typeof database.$transaction === 'function'
+        ? (fn) => database.$transaction(fn)
+        : (fn) => fn(database)
+
+    const outcome = await runInTx(async (tx) => {
+      const changed = await tx.classSession.updateMany({
+        where: { id: access.session.id, status: 'LIVE' },
+        data: { status: 'COMPLETED' },
+      })
+      if (!changed.count) return { conflict: true }
+
+      if (typeof tx.attendance?.findMany === 'function') {
+        const attendees = await tx.attendance.findMany({
+          where: {
+            sessionId: access.session.id,
+            status: { in: ['ATTENDED', 'LATE'] },
+            booking: { status: { in: ['BOOKED', 'COMPLETED'] } },
+          },
+          select: { userId: true },
+        })
+        const uniqueUserIds = [...new Set(attendees.map((row) => row.userId).filter(Boolean))]
+        for (const attendeeUserId of uniqueUserIds) {
+          await certService.evaluateMilestones(tx, attendeeUserId, {
+            actorId: req.dbUser.id,
+            reason: 'session_completed',
+          })
+        }
+      }
+
+      return { conflict: false }
     })
-    if (!changed.count) return res.status(409).json({ error: 'The session state changed. Reload and try again.' })
+
+    if (outcome.conflict) {
+      return res.status(409).json({ error: 'The session state changed. Reload and try again.' })
+    }
 
     return res.status(200).json({ success: true, status: 'COMPLETED' })
   } catch (error) {

@@ -44,3 +44,49 @@ test('milestones return an empty state when no milestones exist', async () => {
   assert.equal(response.body.nextMilestone, null)
   assert.deepEqual(response.body.allMilestones, [])
 })
+
+test('milestones compute TOTAL_HOURS and STREAK_DAYS alongside CLASS_COUNT', async () => {
+  const response = createResponse()
+  const now = new Date()
+  await getMyMilestones({ dbUser: { id: 'student-metrics', timezone: 'Asia/Kolkata' } }, response, {
+    attendance: {
+      async findMany() {
+        return [
+          {
+            id: 'a1',
+            sessionId: 's1',
+            status: 'ATTENDED',
+            minutesAttended: 120,
+            booking: { status: 'COMPLETED' },
+            session: { startsAt: now, status: 'COMPLETED' },
+          },
+          {
+            id: 'a2',
+            sessionId: 's2',
+            status: 'LATE',
+            minutesAttended: 60,
+            booking: { status: 'BOOKED' },
+            session: { startsAt: new Date(now.getTime() - 86_400_000), status: 'COMPLETED' },
+          },
+        ]
+      },
+    },
+    milestone: {
+      async findMany() {
+        return [
+          { id: 'm1', key: 'classes_10', name: '10-Class Foundation', type: 'CLASS_COUNT', threshold: 10 },
+          { id: 'm2', key: 'hours_100', name: '100 Hours', type: 'TOTAL_HOURS', threshold: 100 },
+          { id: 'm3', key: 'streak_30', name: '30-Day Streak', type: 'STREAK_DAYS', threshold: 30 },
+        ]
+      },
+    },
+    certificate: { async findMany() { return [] } },
+  })
+
+  assert.equal(response.statusCode, 200)
+  assert.equal(response.body.metrics.classes, 2)
+  assert.equal(response.body.metrics.completedHours, 3)
+  assert.equal(response.body.metrics.currentStreak, 2)
+  assert.equal(response.body.nextMilestone.key, 'classes_10')
+  assert.equal(response.body.nextMilestone.unit, 'classes')
+})

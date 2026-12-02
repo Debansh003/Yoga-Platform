@@ -5,6 +5,11 @@ import { getAttendanceHeatmap } from '../controllers/attendanceHeatmapController
 import { getMyAttendance } from '../controllers/studentAttendanceController.js'
 import { getMyBadges } from '../controllers/badgesController.js'
 import { getMyBookings } from '../controllers/bookingController.js'
+import {
+  downloadMyCertificate,
+  getMyCertificateById,
+  getMyCertificates,
+} from '../controllers/studentCertificatesController.js'
 import { getMyMilestones } from '../controllers/milestonesController.js'
 import { getMyStats } from '../controllers/statsController.js'
 import { getMySubscription } from '../controllers/subscriptionController.js'
@@ -72,6 +77,9 @@ router.get('/me/attendance', (req, res) => getMyAttendance(req, res))
 router.get('/me/attendance/heatmap', (req, res) => getAttendanceHeatmap(req, res))
 router.get('/me/badges', getMyBadges)
 router.get('/me/bookings', getMyBookings)
+router.get('/me/certificates', (req, res) => getMyCertificates(req, res))
+router.get('/me/certificates/:id', (req, res) => getMyCertificateById(req, res))
+router.get('/me/certificates/:id/download', (req, res) => downloadMyCertificate(req, res))
 router.get('/me/milestones', (req, res) => getMyMilestones(req, res))
 router.get('/me/stats', (req, res) => getMyStats(req, res))
 router.get('/me/subscription', (req, res) => getMySubscription(req, res))
