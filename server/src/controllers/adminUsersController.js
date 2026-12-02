@@ -167,6 +167,14 @@ export async function updateAdminUserStatus(req, res) {
       if (!target) throw Object.assign(new Error('User not found.'), { statusCode: 404 })
       const deletedAt = req.body.status === 'DELETED' ? new Date() : null
       const updated = await tx.user.update({ where: { id: target.id }, data: { deletedAt } })
+      let anonymizedCertificatesCount = 0
+      if (req.body.status === 'DELETED') {
+        const anonymized = await tx.certificate.updateMany({
+          where: { userId: target.id },
+          data: { holderName: 'Former Practitioner' },
+        })
+        anonymizedCertificatesCount = anonymized.count
+      }
       await tx.auditLog.create({
         data: {
           actorId: req.dbUser.id,
@@ -177,6 +185,7 @@ export async function updateAdminUserStatus(req, res) {
             previousStatus: target.deletedAt ? 'DELETED' : 'ACTIVE',
             newStatus: req.body.status,
             targetEmail: target.email,
+            ...(anonymizedCertificatesCount > 0 ? { anonymizedCertificatesCount } : {}),
           },
         },
       })

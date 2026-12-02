@@ -199,6 +199,25 @@ enum CertificateStatus {
   REVOKED
 }
 
+enum CertificateRenderStatus {
+  PENDING
+  RENDERING
+  READY
+  FAILED
+}
+
+enum CertificateEventType {
+  ISSUED
+  RENDER_STARTED
+  RENDER_SUCCEEDED
+  RENDER_FAILED
+  REVOKED
+  REINSTATED
+  REGENERATED
+  EMAILED
+  MANUAL_ISSUE
+}
+
 enum NotificationChannel {
   EMAIL
   PUSH
@@ -349,7 +368,9 @@ model User {
   waitlistEntries        WaitlistEntry[]
   attendances            Attendance[]            @relation("AttendanceUser")
   attendanceMarked       Attendance[]            @relation("AttendanceMarkedBy")
-  certificates           Certificate[]
+  certificates               Certificate[]           @relation("CertificateOwner")
+  certificatesRevoked        Certificate[]           @relation("CertificateRevokedBy")
+  certificateEvents          CertificateEvent[]      @relation("CertificateEventActor")
   userBadges             UserBadge[]
   streak                 UserStreak?
   journalEntries         JournalEntry[]
@@ -1090,54 +1111,108 @@ model Recording {
 // ============================================================================
 
 model CertificateTemplate {
-  id            String   @id @default(cuid())
-  name          String
-  layout        Json // positions, fonts, colors
-  backgroundUrl String?
-  signatureUrl  String?
-  signerName    String?
-  isDefault     Boolean  @default(false)
-  createdAt     DateTime @default(now())
+  id                 String   @id @default(cuid())
+  name               String
+  version            Int      @default(1)
+  layout             Json // positions, fonts, colors
+  backgroundUrl      String?
+  signatureUrl       String?
+  logoPath           String?
+  signatureImagePath String?
+  sealPath           String?
+  signerName         String?
+  signerTitle        String?
+  issuerName         String   @default("ZenFlow Yoga")
+  isDefault          Boolean  @default(false)
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @default(now()) @updatedAt
 
   milestones   Milestone[]
   certificates Certificate[]
+
+  @@index([isActive])
 }
 
 // Admin-configurable rules that trigger certificates
 model Milestone {
-  id         String        @id @default(cuid())
-  key        String        @unique // "classes_10", "hours_100"
-  name       String
-  type       MilestoneType
-  threshold  Int
-  templateId String?
-  isActive   Boolean       @default(true)
+  id               String        @id @default(cuid())
+  key              String        @unique // "classes_10", "hours_100"
+  name             String
+  description      String?       @db.Text
+  type             MilestoneType
+  threshold        Int
+  templateId       String?
+  certificateTitle String        @default("Certificate of Completion")
+  bodyTemplate     String        @default("has successfully completed {count} live yoga classes and {hours} hours of mindful practice at ZenFlow.") @db.Text
+  isActive         Boolean       @default(true)
+  sortOrder        Int           @default(0)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @default(now()) @updatedAt
 
   template     CertificateTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
   certificates Certificate[]
+
+  @@index([isActive, sortOrder])
 }
 
 model Certificate {
-  id            String            @id @default(cuid())
-  code          String            @unique // public verification code
-  userId        String
-  milestoneId   String?
-  templateId    String?
-  title         String
-  status        CertificateStatus @default(ISSUED)
-  issuedAt      DateTime          @default(now())
-  pdfUrl        String?
-  qrUrl         String?
-  revokedAt     DateTime?
-  revokedReason String?
-  metadata      Json? // classes completed, hours, etc. at issue time
+  id              String                  @id @default(cuid())
+  code            String                  @unique // public verification code
+  userId          String
+  milestoneId     String?
+  templateId      String?
+  templateVersion Int                     @default(1)
+  title           String
+  holderName      String                  @default("ZenFlow Practitioner")
+  description     String                  @default("") @db.Text
+  locale          Locale                  @default(en)
+  metrics         Json?
+  status          CertificateStatus       @default(ISSUED)
+  renderStatus    CertificateRenderStatus @default(PENDING)
+  issuedAt        DateTime                @default(now())
+  pdfUrl          String?
+  qrUrl           String?
+  pdfPath         String?
+  pdfSha256       String?
+  pdfSizeBytes    Int?
+  renderAttempts  Int                     @default(0)
+  lastRenderError String?                 @db.Text
+  revokedAt       DateTime?
+  revokedById     String?
+  revokedReason   String?
+  reinstatedAt    DateTime?
+  verifyCount     Int                     @default(0)
+  lastVerifiedAt  DateTime?
+  metadata        Json? // classes completed, hours, etc. at issue time
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @default(now()) @updatedAt
 
-  user      User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User                 @relation("CertificateOwner", fields: [userId], references: [id], onDelete: Restrict)
+  revokedBy User?                @relation("CertificateRevokedBy", fields: [revokedById], references: [id], onDelete: SetNull)
   milestone Milestone?           @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
   template  CertificateTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  events    CertificateEvent[]
 
   @@unique([userId, milestoneId]) // one certificate per milestone per user
   @@index([userId])
+  @@index([status])
+  @@index([renderStatus])
+  @@index([milestoneId, issuedAt])
+}
+
+model CertificateEvent {
+  id            String               @id @default(cuid())
+  certificateId String
+  type          CertificateEventType
+  actorId       String?
+  metadata      Json?
+  createdAt     DateTime             @default(now())
+
+  certificate Certificate @relation(fields: [certificateId], references: [id], onDelete: Cascade)
+  actor       User?       @relation("CertificateEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([certificateId, createdAt])
 }
 
 // ============================================================================

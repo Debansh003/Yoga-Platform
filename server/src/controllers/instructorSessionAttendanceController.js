@@ -1,4 +1,5 @@
 import prisma from '../config/prisma.js'
+import { certificatesService } from '../modules/certificates/certificates.service.js'
 
 const ALLOWED_ATTENDANCE_STATUSES = new Set([
   'ATTENDED',
@@ -245,6 +246,13 @@ export async function overrideInstructorSessionAttendance(req, res) {
           },
         },
       })
+
+      if (newStatus === 'ATTENDED' || newStatus === 'LATE') {
+        await certificatesService.evaluateMilestones(tx, booking.userId, {
+          actorId: dbUser.id,
+          reason: 'attendance_override',
+        })
+      }
 
       return attendance
     })

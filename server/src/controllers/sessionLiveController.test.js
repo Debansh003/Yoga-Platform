@@ -151,6 +151,39 @@ test('instructor can complete only a live session', async () => {
   assert.equal(updatedStatus, 'COMPLETED')
 })
 
+test('completeInstructorSession evaluates certificate milestones for attended students inside transaction', async () => {
+  const evaluatedUsers = []
+  const database = instructorDatabase(
+    { id: 'session-1', status: 'LIVE' },
+    {
+      $transaction: async (fn) => fn(database),
+      classSession: { updateMany: async () => ({ count: 1 }) },
+      attendance: {
+        findMany: async () => [{ userId: 'stu-1' }, { userId: 'stu-2' }],
+      },
+    },
+  )
+  const response = createResponse()
+
+  await completeInstructorSession(
+    { dbUser: { id: 'instructor-user', role: 'INSTRUCTOR' }, params: { id: 'session-1' } },
+    response,
+    database,
+    {
+      evaluateMilestones: async (_tx, userId, opts) => {
+        evaluatedUsers.push({ userId, opts })
+        return { issued: [] }
+      },
+    },
+  )
+
+  assert.equal(response.statusCode, 200)
+  assert.deepEqual(evaluatedUsers, [
+    { userId: 'stu-1', opts: { actorId: 'instructor-user', reason: 'session_completed' } },
+    { userId: 'stu-2', opts: { actorId: 'instructor-user', reason: 'session_completed' } },
+  ])
+})
+
 test('a completed session cannot be started again', async () => {
   const response = createResponse()
 

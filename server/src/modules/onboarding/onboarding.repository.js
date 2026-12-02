@@ -785,8 +785,16 @@ export class OnboardingRepository {
   }
 
   async findExportData(userId) {
-    const [user, onboardingProgress, subscriptions, bookings, attendances, journalEntries, activationEvents] =
-      await Promise.all([
+    const [
+      user,
+      onboardingProgress,
+      subscriptions,
+      bookings,
+      attendances,
+      journalEntries,
+      activationEvents,
+      certificates,
+    ] = await Promise.all([
         this.db.user.findUnique({
           where: { id: userId },
           select: {
@@ -834,6 +842,24 @@ export class OnboardingRepository {
           where: { userId },
           orderBy: { createdAt: 'asc' },
         }),
+        this.db.certificate.findMany({
+          where: { userId },
+          select: {
+            id: true,
+            code: true,
+            title: true,
+            holderName: true,
+            description: true,
+            locale: true,
+            status: true,
+            renderStatus: true,
+            metrics: true,
+            issuedAt: true,
+            revokedAt: true,
+            milestone: { select: { key: true, name: true, type: true, threshold: true } },
+          },
+          orderBy: { issuedAt: 'desc' },
+        }),
       ])
 
     return {
@@ -844,6 +870,7 @@ export class OnboardingRepository {
       attendances,
       journalEntries,
       activationEvents,
+      certificates,
     }
   }
 }

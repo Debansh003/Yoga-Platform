@@ -49,6 +49,8 @@ export async function getAdminMetricsOverview(req, res) {
       scheduledSessionCount,
       periodBookingCount,
       activationEvents,
+      failedCertificateRendersCount,
+      stalePendingCertificatesCount,
     ] = await Promise.all([
       prisma.user.count(),
       prisma.user.count({ where: { createdAt: { gte: startDate } } }),
@@ -110,6 +112,14 @@ export async function getAdminMetricsOverview(req, res) {
       prisma.activationEvent.findMany({
         where: { createdAt: { gte: startDate } },
         select: { type: true, dedupeKey: true, metadata: true },
+      }),
+      prisma.certificate.count({ where: { renderStatus: 'FAILED' } }),
+      prisma.certificate.count({
+        where: {
+          status: 'ISSUED',
+          renderStatus: { in: ['PENDING', 'RENDERING'] },
+          createdAt: { lte: new Date(now.getTime() - 15 * 60 * 1000) },
+        },
       }),
     ])
 
@@ -250,6 +260,23 @@ export async function getAdminMetricsOverview(req, res) {
           title: 'Instructor Applications',
           description: `${pendingInstructorCount} instructor application${pendingInstructorCount === 1 ? '' : 's'} pending review.`,
           href: '/admin/instructor-applications',
+        },
+        {
+          id: 'alert-certificates',
+          type:
+            failedCertificateRendersCount > 0
+              ? 'critical'
+              : stalePendingCertificatesCount > 0
+                ? 'warning'
+                : 'info',
+          title: 'Certificate PDF Worker',
+          description:
+            failedCertificateRendersCount > 0
+              ? `${failedCertificateRendersCount} failed PDF render(s) need attention.`
+              : stalePendingCertificatesCount > 0
+                ? `${stalePendingCertificatesCount} certificate PDF(s) queued >15m.`
+                : 'All issued certificate PDFs rendered cleanly.',
+          href: '/admin/certificates',
         },
       ],
       recentAuditLogs: recentAuditLogs.map((log) => ({

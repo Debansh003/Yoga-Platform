@@ -37,6 +37,13 @@ export const REDACT_PATHS = [
   'req.body.otherText',
   'req.body.answers',
   'req.body.giftCode',
+  'req.body.dataBase64',
+  'dataBase64',
+  '*.dataBase64',
+  'holderName',
+  '*.holderName',
+  'revokedReason',
+  '*.revokedReason',
 ]
 
 export const logger = pino({

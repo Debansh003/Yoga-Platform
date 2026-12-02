@@ -1,6 +1,7 @@
 import { logger } from '../../lib/logger.js'
 import { ONBOARDING_SETTINGS } from '../onboarding/onboarding.config.js'
 import { geminiProvider } from '../ai/providers/gemini.provider.js'
+import { handleCertificateRenderJob } from '../certificates/certificate-render.handler.js'
 import { outboxRepository } from './outbox.repository.js'
 
 const STATIC_WELCOME_COPY = {
@@ -22,6 +23,7 @@ export class OutboxService {
   constructor(dependencies = {}) {
     this.repository = dependencies.repository || outboxRepository
     this.aiProvider = dependencies.aiProvider || geminiProvider
+    this.certificateRenderer = dependencies.certificateRenderer || handleCertificateRenderJob
     this.settings = { ...ONBOARDING_SETTINGS, ...(dependencies.settings || {}) }
   }
 
@@ -114,6 +116,9 @@ export class OutboxService {
     }
     if (job.type === 'onboarding.ai_welcome') {
       return this.handleAiWelcomeJob(job.payload)
+    }
+    if (job.type === 'certificate.render') {
+      return this.certificateRenderer(job.payload, job)
     }
     logger.warn({ jobId: job.id, jobType: job.type }, 'Ignoring unknown outbox job type')
     return { ignored: true }

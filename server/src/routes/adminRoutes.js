@@ -26,6 +26,24 @@ import {
   suspendInstructor,
   reinstateInstructor,
 } from '../controllers/adminInstructorApplicationsController.js'
+import {
+  backfillAdminMilestone,
+  createAdminCertificateTemplate,
+  createAdminMilestone,
+  getAdminCertificateById,
+  getAdminCertificates,
+  getAdminCertificatesHealth,
+  getAdminCertificateTemplates,
+  getAdminMilestones,
+  manualIssueAdminCertificate,
+  previewAdminCertificateTemplate,
+  regenerateAdminCertificate,
+  reinstateAdminCertificate,
+  resendAdminCertificateNotification,
+  revokeAdminCertificate,
+  updateAdminCertificateTemplate,
+  updateAdminMilestone,
+} from '../controllers/adminCertificatesController.js'
 
 const router = Router()
 
@@ -74,5 +92,25 @@ router.post('/instructor-applications/:id/approve', approveInstructorApplication
 router.post('/instructor-applications/:id/reject', rejectInstructorApplication)
 router.post('/instructors/:id/suspend', suspendInstructor)
 router.post('/instructors/:id/reinstate', reinstateInstructor)
+
+// Certificates, Milestones & Templates
+router.get('/milestones', (req, res) => getAdminMilestones(req, res))
+router.post('/milestones', (req, res) => createAdminMilestone(req, res))
+router.patch('/milestones/:id', (req, res) => updateAdminMilestone(req, res))
+router.post('/milestones/:id/backfill', (req, res) => backfillAdminMilestone(req, res))
+
+router.get('/certificate-templates', (req, res) => getAdminCertificateTemplates(req, res))
+router.post('/certificate-templates', (req, res) => createAdminCertificateTemplate(req, res))
+router.patch('/certificate-templates/:id', (req, res) => updateAdminCertificateTemplate(req, res))
+router.post('/certificate-templates/:id/preview', (req, res) => previewAdminCertificateTemplate(req, res))
+
+router.get('/certificates/health', (req, res) => getAdminCertificatesHealth(req, res))
+router.get('/certificates', (req, res) => getAdminCertificates(req, res))
+router.post('/certificates/issue', (req, res) => manualIssueAdminCertificate(req, res))
+router.get('/certificates/:id', (req, res) => getAdminCertificateById(req, res))
+router.post('/certificates/:id/revoke', (req, res) => revokeAdminCertificate(req, res))
+router.post('/certificates/:id/reinstate', (req, res) => reinstateAdminCertificate(req, res))
+router.post('/certificates/:id/regenerate', (req, res) => regenerateAdminCertificate(req, res))
+router.post('/certificates/:id/resend', (req, res) => resendAdminCertificateNotification(req, res))
 
 export default router

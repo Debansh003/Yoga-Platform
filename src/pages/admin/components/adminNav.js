@@ -1,5 +1,6 @@
 import {
   Activity,
+  Award,
   BookOpen,
   CreditCard,
   FileText,
@@ -61,6 +62,12 @@ export const ADMIN_NAV_GROUPS = [
         label: 'Coupons & Promos',
         href: '/admin/coupons',
         icon: Ticket,
+      },
+      {
+        id: 'certificates',
+        label: 'Certificates & Templates',
+        href: '/admin/certificates',
+        icon: Award,
       },
     ],
   },
