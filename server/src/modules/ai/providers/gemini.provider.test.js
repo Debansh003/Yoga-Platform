@@ -288,6 +288,40 @@ test("falls back to the verified model after a transient primary outage with bou
     assert.equal(result.reply, "A genuine provider response.");
 });
 
+test("returns a sanitized unavailable error when both models return HTTP 503", async () => {
+    const calls = [];
+    class UnavailableGoogleGenAI {
+        constructor() {
+            this.models = { generateContent: async ({ model }) => {
+                calls.push(model);
+                throw Object.assign(new Error("upstream unavailable"), { status: 503 });
+            } };
+        }
+    }
+    const provider = new GeminiProvider({
+        GoogleGenAIClass: UnavailableGoogleGenAI,
+        config: {
+            apiKey: "test-key", model: "gemini-3.8-flash", fallbackModel: "gemini-3.1-flash-lite",
+            temperature: 0.7, topP: 0.95, topK: 40, maxOutputTokens: 1200, isConfigured: () => true,
+        },
+        sleep: async () => {},
+        random: () => 0,
+    });
+
+    const originalError = console.error;
+    console.error = () => {};
+    try {
+        await assert.rejects(provider.generateReply(assistantInput()), {
+            code: "AI_PROVIDER_UNAVAILABLE",
+            statusCode: 503,
+            message: "The AI service is temporarily unavailable. Please try again shortly.",
+        });
+    } finally {
+        console.error = originalError;
+    }
+    assert.deepEqual(calls, ["gemini-3.8-flash", "gemini-3.1-flash-lite", "gemini-3.1-flash-lite"]);
+});
+
 test("does not fall back for project-wide quota exhaustion", async () => {
     let calls = 0;
     class QuotaGoogleGenAI {
