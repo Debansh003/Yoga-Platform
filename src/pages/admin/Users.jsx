@@ -28,7 +28,12 @@ import {
   StatusBadge,
   TextAreaField,
 } from './components/AdminUI'
-import { formatAdminDate } from './components/adminUtils'
+import {
+  formatAdminDate,
+  reportMembershipActionFailure,
+  reportMembershipRefreshFailure,
+  runMembershipMutation,
+} from './components/adminUtils'
 
 const ROLES = {
   ADMIN: 'ADMIN',
@@ -52,6 +57,7 @@ export default function Users() {
   const [limit] = useState(20)
 
   const [grantOpen, setGrantOpen] = useState(false)
+  const [membershipMode, setMembershipMode] = useState('GRANT')
   const [grantEmail, setGrantEmail] = useState('')
   const [searchedGrantEmail, setSearchedGrantEmail] = useState('')
   const [grantUser, setGrantUser] = useState(null)
@@ -59,6 +65,10 @@ export default function Users() {
   const [grantDurationDays, setGrantDurationDays] = useState(30)
   const [grantReason, setGrantReason] = useState(DEFAULT_GRANT_REASON)
   const [granting, setGranting] = useState(false)
+  const [revokeTarget, setRevokeTarget] = useState(null)
+  const [revokeReason, setRevokeReason] = useState('')
+  const [revoking, setRevoking] = useState(false)
+  const [membershipRefreshPending, setMembershipRefreshPending] = useState(false)
 
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['admin-users', search, roleFilter, statusFilter, page, limit],
@@ -75,13 +85,26 @@ export default function Users() {
   })
 
   const grantUsersQuery = useQuery({
-    queryKey: ['admin-membership-grant-users', searchedGrantEmail],
+    queryKey: ['admin-membership-grant-users', membershipMode, searchedGrantEmail],
     enabled: grantOpen && Boolean(searchedGrantEmail),
     queryFn: () => {
-      const params = new URLSearchParams({ search: searchedGrantEmail, status: 'ACTIVE', limit: '100' })
+      const params = new URLSearchParams({
+        search: searchedGrantEmail,
+        status: 'ACTIVE',
+        limit: '100',
+        ...(membershipMode === 'REVOKE' ? { role: 'STUDENT' } : {}),
+      })
       return api.get(`/api/admin/users?${params.toString()}`)
     },
   })
+
+  const studentMembershipsQuery = useQuery({
+    queryKey: ['admin-student-memberships', grantUser?.id],
+    enabled: grantOpen && membershipMode === 'REVOKE' && Boolean(grantUser?.id),
+    queryFn: () => api.get(`/api/admin/users/${grantUser.id}/memberships`),
+  })
+  const studentMemberships = studentMembershipsQuery.data?.memberships || []
+  const hasRevocableMembership = studentMemberships.some((membership) => membership.eligibleForRevocation)
 
   const grantPlansQuery = useQuery({
     queryKey: ['admin-membership-grant-plans'],
@@ -99,6 +122,7 @@ export default function Users() {
   const pagination = data?.pagination || { page: 1, limit: 20, total: 0, totalPages: 0 }
 
   function openGrantDialog(user = null) {
+    setMembershipMode('GRANT')
     setGrantUser(user)
     setGrantEmail(user?.email || '')
     setSearchedGrantEmail('')
@@ -111,28 +135,75 @@ export default function Users() {
 
   async function submitMembershipGrant(event) {
     event.preventDefault()
+    if (membershipMode !== 'GRANT') return
     if (!grantUser || !selectedGrantPlan || granting) return
 
     try {
       setGranting(true)
       setNotification(null)
-      const result = await api.post(`/api/admin/users/${grantUser.id}/membership`, {
-        planId: grantPlanId,
-        durationDays: grantDurationDays,
-        reason: grantReason,
-      })
-      setGrantOpen(false)
-      const msg = `Granted ${result.subscription.plan.name} to ${result.user.email} for ${grantDurationDays} days.`
-      setNotification({ type: 'success', text: msg })
-      toast.success('Membership granted', msg)
-      await refetch()
-    } catch (err) {
-      setNotification({
-        type: 'error',
-        text: err.message || 'Unable to grant membership.',
+      await runMembershipMutation({
+        mutate: () => api.post(`/api/admin/users/${grantUser.id}/membership`, {
+          planId: grantPlanId,
+          durationDays: grantDurationDays,
+          reason: grantReason,
+        }),
+        refresh: () => Promise.all([refetch(), studentMembershipsQuery.refetch()]),
+        onSuccess: (result) => {
+          setGrantOpen(false)
+          const planName = result?.subscription?.plan?.name || selectedGrantPlan?.name || 'membership'
+          const email = result?.user?.email || grantUser?.email || 'the selected student'
+          const message = `Granted ${planName} to ${email} for ${grantDurationDays} days.`
+          setNotification({ type: 'success', text: message })
+          toast.success('Membership granted', message)
+        },
+        onMutationFailure: (error) => {
+          reportMembershipActionFailure(error, 'grant', setNotification, toast)
+        },
+        onRefreshFailure: (error) => {
+          reportMembershipRefreshFailure('grant', error, setNotification, toast)
+        },
       })
     } finally {
       setGranting(false)
+    }
+  }
+
+  async function confirmMembershipRevocation() {
+    if (!grantUser || !revokeTarget || revoking) return
+    if (!revokeReason.trim() || revokeReason.trim().length > 500) {
+      toast.error('Reason required', 'Enter a revocation reason of up to 500 characters.')
+      return
+    }
+    try {
+      setRevoking(true)
+      setNotification(null)
+      setMembershipRefreshPending(false)
+      await runMembershipMutation({
+        mutate: () => api.post(
+          `/api/admin/users/${grantUser.id}/memberships/${revokeTarget.id}/revoke`,
+          { reason: revokeReason },
+        ),
+        refresh: () => Promise.all([studentMembershipsQuery.refetch(), refetch()]),
+        onSuccess: (result) => {
+          setRevokeTarget(null)
+          setRevokeReason('')
+          setMembershipRefreshPending(true)
+          const planName = result?.subscription?.plan?.name || revokeTarget?.plan?.name || 'membership'
+          const email = result?.user?.email || grantUser?.email || 'the selected student'
+          toast.success('Membership revoked', `${planName} access was removed for ${email}.`)
+        },
+        onMutationFailure: (error) => {
+          setRevokeTarget(null)
+          reportMembershipActionFailure(error, 'revoke', setNotification, toast)
+        },
+        onRefreshSuccess: () => setMembershipRefreshPending(false),
+        onRefreshFailure: (error) => {
+          setMembershipRefreshPending(false)
+          reportMembershipRefreshFailure('revoke', error, setNotification, toast)
+        },
+      })
+    } finally {
+      setRevoking(false)
     }
   }
 
@@ -208,7 +279,7 @@ export default function Users() {
     <Page
       eyebrow="PEOPLE & GOVERNANCE"
       title="Users & Memberships"
-      description="Search platform accounts, govern RBAC roles, inspect profiles, and grant complimentary access."
+      description="Search platform accounts, govern RBAC roles, inspect profiles, and manage complimentary access."
       icon={UsersIcon}
       actions={
         <Button onClick={() => openGrantDialog()}>
@@ -492,12 +563,42 @@ export default function Users() {
       <Modal
         isOpen={grantOpen}
         onClose={() => setGrantOpen(false)}
-        title="Grant Complimentary Membership"
+        title={membershipMode === 'GRANT' ? 'Grant Complimentary Membership' : 'Membership Management'}
       >
         <form onSubmit={submitMembershipGrant} className="space-y-4">
-          <p className="text-xs text-muted">
-            Activates a manual subscription for a practitioner without charging Razorpay.
-          </p>
+          <div className="grid grid-cols-2 rounded-xl border border-border-hairline bg-canvas p-1">
+            {[
+              ['GRANT', 'Grant Membership'],
+              ['REVOKE', 'Revoke Membership'],
+            ].map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={membershipMode === mode}
+                onClick={() => {
+                  setMembershipMode(mode)
+                  setGrantUser(null)
+                  setGrantEmail('')
+                  setSearchedGrantEmail('')
+                  setGrantPlanId('')
+                }}
+                className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${membershipMode === mode ? 'bg-primary text-white shadow-sm' : 'text-muted hover:text-text'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {membershipMode === 'GRANT' && (
+            <p className="text-xs text-muted">
+              Activates a manual subscription for a practitioner without charging Razorpay.
+            </p>
+          )}
+          {membershipMode === 'REVOKE' && (
+            <p className="text-xs text-muted">
+              Select an active student membership to revoke. The subscription and payment history are retained.
+            </p>
+          )}
 
           {!grantUser ? (
             <div className="space-y-2.5">
@@ -566,7 +667,7 @@ export default function Users() {
             </div>
           )}
 
-          <SelectField
+          {membershipMode === 'GRANT' && <SelectField
             label="Active membership plan"
             required
             value={grantPlanId}
@@ -579,9 +680,9 @@ export default function Users() {
                 {plan.name} · {plan.type.replaceAll('_', ' ').toLowerCase()}
               </option>
             ))}
-          </SelectField>
+          </SelectField>}
 
-          <SelectField
+          {membershipMode === 'GRANT' && <SelectField
             label="Access duration"
             value={grantDurationDays}
             onChange={(event) => setGrantDurationDays(Number(event.target.value))}
@@ -591,18 +692,77 @@ export default function Users() {
                 {days} days
               </option>
             ))}
-          </SelectField>
+          </SelectField>}
 
-          <TextAreaField
+          {membershipMode === 'GRANT' && <TextAreaField
             label="Audit grant reason"
             value={grantReason}
             onChange={(event) => setGrantReason(event.target.value)}
             maxLength={500}
             rows={2}
             required
-          />
+          />}
 
-          <div className="rounded-xl border border-border-hairline bg-canvas p-3 text-xs space-y-1">
+          {membershipMode === 'REVOKE' && grantUser && (
+            <div className="space-y-3">
+              {studentMembershipsQuery.isLoading && <p className="text-xs text-muted">Loading memberships…</p>}
+              {!studentMembershipsQuery.isLoading && (membershipRefreshPending ||
+                (studentMembershipsQuery.isFetching && studentMembershipsQuery.isSuccess)) && (
+                <p className="text-xs text-muted">Refreshing memberships…</p>
+              )}
+              {studentMembershipsQuery.isError && (
+                <div className="space-y-2">
+                  <Notice type="error">{studentMembershipsQuery.error.message || 'Unable to retrieve student memberships.'}</Notice>
+                  <Button type="button" variant="secondary" size="sm" onClick={() => studentMembershipsQuery.refetch()}>
+                    <RefreshCw size={14} /> Retry membership lookup
+                  </Button>
+                </div>
+              )}
+              {studentMembershipsQuery.isSuccess && !studentMembershipsQuery.isFetching && !membershipRefreshPending && (
+                <>
+                  {studentMemberships.length === 0 ? (
+                    <p className="rounded-xl border border-border-hairline bg-canvas p-3 text-xs text-muted">
+                      This student has no membership records.
+                    </p>
+                  ) : (
+                    <>
+                      {!hasRevocableMembership && (
+                        <p className="rounded-xl border border-border-hairline bg-canvas p-3 text-xs text-muted">
+                          This student has no active memberships available for revocation. Expired and cancelled records are shown below for history.
+                        </p>
+                      )}
+                      <div className="max-h-56 space-y-2 overflow-y-auto">
+                      {studentMemberships.map((membership) => (
+                        <div key={membership.id} className="rounded-xl border border-border-subtle bg-canvas p-3">
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <p className="text-sm font-semibold text-text">{membership.plan.name}</p>
+                              <p className="mt-1 text-xs text-muted">
+                                {membership.status} · Starts {formatAdminDate(membership.currentPeriodStart)} · Ends {formatAdminDate(membership.currentPeriodEnd)}
+                              </p>
+                            </div>
+                            {membership.eligibleForRevocation ? (
+                              <Button type="button" variant="danger" size="sm" onClick={() => {
+                                setRevokeReason('')
+                                setRevokeTarget(membership)
+                              }}>
+                                Revoke
+                              </Button>
+                            ) : (
+                              <StatusBadge status={membership.status} />
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {membershipMode === 'GRANT' && <div className="rounded-xl border border-border-hairline bg-canvas p-3 text-xs space-y-1">
             <p className="font-bold uppercase tracking-wider text-text-subtle">Review</p>
             <p>
               <strong>User:</strong> {grantUser?.email || '—'}
@@ -613,13 +773,13 @@ export default function Users() {
             <p>
               <strong>Duration:</strong> {grantDurationDays} days
             </p>
-          </div>
+          </div>}
 
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="secondary" onClick={() => setGrantOpen(false)}>
               Cancel
             </Button>
-            <Button
+            {membershipMode === 'GRANT' && <Button
               type="submit"
               loading={granting}
               disabled={
@@ -630,10 +790,29 @@ export default function Users() {
               }
             >
               Confirm Grant
-            </Button>
+            </Button>}
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        isOpen={Boolean(revokeTarget)}
+        onClose={() => !revoking && setRevokeTarget(null)}
+        onConfirm={confirmMembershipRevocation}
+        title="Revoke this membership?"
+        description={`This will immediately remove ${revokeTarget?.plan?.name || 'this plan'} access for ${grantUser?.email || 'the selected student'}. Historical subscription and payment records will remain.`}
+        confirmLabel="Confirm Revocation"
+        loading={revoking}
+      >
+        <TextAreaField
+          label="Audit revocation reason"
+          value={revokeReason}
+          onChange={(event) => setRevokeReason(event.target.value)}
+          maxLength={500}
+          rows={2}
+          required
+        />
+      </ConfirmDialog>
     </Page>
   )
 }

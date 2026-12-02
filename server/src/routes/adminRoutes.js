@@ -14,7 +14,11 @@ import { getAdminPlans, createAdminPlan, updateAdminPlan } from '../controllers/
 import { adjustUserCredits } from '../controllers/adminUserCreditsController.js'
 import { updateAdminUserRole } from '../controllers/adminUserRoleController.js'
 import { getAdminUsers, getAdminUser, updateAdminUserStatus } from '../controllers/adminUsersController.js'
-import { grantAdminMembership } from '../controllers/adminUserMembershipController.js'
+import {
+  grantAdminMembership,
+  getAdminUserMemberships,
+  revokeAdminMembership,
+} from '../controllers/adminUserMembershipController.js'
 import { getAdminAuditLogs } from '../controllers/adminAuditController.js'
 import { getAdminClasses, createAdminClass, updateAdminClassStatus } from '../controllers/adminClassesController.js'
 import { updateSessionMeetingLink } from '../controllers/sessionLiveController.js'
@@ -80,6 +84,8 @@ router.post('/users/role', updateAdminUserRole)
 router.get('/users', getAdminUsers)
 router.get('/users/:id', getAdminUser)
 router.post('/users/:id/membership', grantAdminMembership)
+router.get('/users/:id/memberships', getAdminUserMemberships)
+router.post('/users/:id/memberships/:subscriptionId/revoke', revokeAdminMembership)
 router.patch('/users/:id/status', updateAdminUserStatus)
 router.get('/audit', getAdminAuditLogs)
 router.get('/classes', getAdminClasses)
