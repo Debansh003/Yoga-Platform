@@ -1,5 +1,6 @@
 
 import { useState, useEffect, useRef } from 'react'
+import { api } from '../../lib/api'
 import { useNavigate } from 'react-router-dom'
 import {
   Search,
@@ -48,17 +49,11 @@ export default function GlobalSearchModal({ isOpen, onClose }) {
       try {
         setIsLoading(true)
 
-        const response = await fetch(
-          `/api/search?q=${encodeURIComponent(query.trim())}`
-        )
+        const data = await api.get(`/api/search?q=${encodeURIComponent(query.trim())}`)
 
-        if (response.ok) {
-          const data = await response.json()
-
-          if (!cancelled) {
-            setResults(data.results || [])
-            setSelectedIndex(0)
-          }
+        if (!cancelled) {
+          setResults(data?.results || [])
+          setSelectedIndex(0)
         }
       } catch {
         // Search errors should not interrupt the dashboard.

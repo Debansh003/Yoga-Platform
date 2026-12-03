@@ -1,6 +1,7 @@
 
 import { useEffect, useState } from 'react'
 import { Search, Heart, AlertTriangle, CheckCircle2, LoaderCircle } from 'lucide-react'
+import { api } from '../lib/api'
 
 function Poses() {
   const [searchQuery, setSearchQuery] = useState('')
@@ -20,12 +21,10 @@ function Poses() {
         if (searchQuery.trim()) params.set('q', searchQuery.trim())
         if (difficulty !== 'ALL') params.set('difficulty', difficulty)
 
-        const response = await fetch(`/api/poses?${params.toString()}`, {
+        const data = await api.get(`/api/poses?${params.toString()}`, {
           signal: controller.signal,
         })
-        if (!response.ok) throw new Error('Failed to load poses.')
-        const data = await response.json()
-        setPoses(data.poses || [])
+        setPoses(data?.poses || [])
         setError('')
       } catch (err) {
         if (err.name !== 'AbortError') setError(err.message)
