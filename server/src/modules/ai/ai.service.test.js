@@ -45,14 +45,14 @@ function mockChatDependencies(t, generateReply) {
     return messages;
 }
 
-test("persists one genuine assistant response for duplicate request retries", async (t) => {
+test("persists and replays the genuine fallback response for duplicate request retries", async (t) => {
     let providerCalls = 0;
     const messages = mockChatDependencies(t, async () => {
         providerCalls += 1;
         return {
             reply: "A gentle beginner pose is Balasana.",
             suggestedClasses: [],
-            modelUsed: "gemini-3.8-flash",
+            modelUsed: "gemini-3.1-flash-lite",
             source: "gemini",
         };
     });
@@ -61,7 +61,9 @@ test("persists one genuine assistant response for duplicate request retries", as
     const retry = await aiService.sendMessage("student-1", "Suggest a pose", requestId);
 
     assert.equal(first.source, "gemini");
+    assert.equal(first.modelUsed, "gemini-3.1-flash-lite");
     assert.equal(retry.reply, first.reply);
+    assert.equal(retry.modelUsed, null);
     assert.equal(providerCalls, 1);
     assert.equal([...messages.values()].filter((message) => message.role === "USER").length, 1);
     assert.equal([...messages.values()].filter((message) => message.role === "ASSISTANT").length, 1);

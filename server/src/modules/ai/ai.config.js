@@ -3,10 +3,10 @@ export const aiConfig = {
         return process.env.GEMINI_API_KEY || "";
     },
     get model() {
-        return process.env.GEMINI_MODEL?.trim() || "gemini-3.8-flash";
+        return process.env.GEMINI_MODEL?.trim() || "gemini-3.1-flash-lite";
     },
     get fallbackModel() {
-        return process.env.GEMINI_FALLBACK_MODEL?.trim() || "gemini-3.1-flash-lite";
+        return process.env.GEMINI_FALLBACK_MODEL?.trim() || "gemini-3.8-flash";
     },
     temperature: 0.7,
     topP: 0.95,

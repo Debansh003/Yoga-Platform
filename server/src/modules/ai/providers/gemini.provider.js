@@ -2,12 +2,10 @@
 import { GoogleGenAI } from "@google/genai";
 import { aiConfig } from "../ai.config.js";
 import { buildWellnessSystemPrompt } from "../prompts/wellness-system.prompt.js";
+import { logger } from "../../../lib/logger.js";
 
 const REQUEST_TIMEOUT_MS = 25_000;
-const MAX_PROVIDER_ATTEMPTS = 3;
-const MIN_SDK_TIMEOUT_MS = 10_000;
-const RETRY_BASE_DELAY_MS = 200;
-const RETRY_JITTER_MS = 200;
+const MODEL_ATTEMPT_TIMEOUT_MS = 12_000;
 
 function providerError(code, statusCode, message, cause) {
     const error = new Error(message, { cause });
@@ -133,11 +131,6 @@ function isModelSpecificQuota(cause, model) {
     }
 }
 
-function retryDelay(attempt, random = Math.random) {
-    const exponential = RETRY_BASE_DELAY_MS * (2 ** attempt);
-    return exponential + Math.floor(random() * RETRY_JITTER_MS);
-}
-
 function completeHistoryTurns(history) {
     const turns = [];
     let pendingUserMessage = null;
@@ -172,13 +165,9 @@ export class GeminiProvider {
     constructor({
         GoogleGenAIClass = GoogleGenAI,
         config = aiConfig,
-        sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-        random = Math.random,
     } = {}) {
         this.GoogleGenAIClass = GoogleGenAIClass;
         this.config = config;
-        this.sleep = sleep;
-        this.random = random;
     }
 
     getClient(timeoutMs = REQUEST_TIMEOUT_MS) {
@@ -216,19 +205,21 @@ export class GeminiProvider {
             this.config.model,
             this.config.fallbackModel,
         ].filter(Boolean))];
-        if (modelCandidates.length > 1) modelCandidates.push(modelCandidates[1]);
         let lastError;
         let attempt = 0;
         const startedAt = Date.now();
+        let finalCode = "AI_PROVIDER_ERROR";
 
-        for (const model of modelCandidates) {
-            if (attempt > 0) await this.sleep(retryDelay(attempt - 1, this.random));
-            const remainingMs = REQUEST_TIMEOUT_MS - (Date.now() - startedAt);
-            if (remainingMs < MIN_SDK_TIMEOUT_MS) break;
-            attempt += 1;
+        try {
+            for (const model of modelCandidates) {
+                const remainingMs = REQUEST_TIMEOUT_MS - (Date.now() - startedAt);
+                if (remainingMs <= 0) break;
+                const attemptTimeoutMs = Math.min(MODEL_ATTEMPT_TIMEOUT_MS, remainingMs);
+                const attemptStartedAt = Date.now();
+                attempt += 1;
 
-            try {
-                    const response = await this.getClient(remainingMs).models.generateContent({
+                try {
+                    const response = await this.getClient(attemptTimeoutMs).models.generateContent({
                         model,
                         contents,
                         config: {
@@ -259,6 +250,15 @@ export class GeminiProvider {
                         );
                     }
 
+                    finalCode = "SUCCESS";
+                    logger.info({
+                        event: "gemini_model_attempt",
+                        model,
+                        attempt,
+                        durationMs: Date.now() - attemptStartedAt,
+                        outcome: "success",
+                    }, "Gemini model attempt completed");
+
                     return {
                         reply: reply.trim(),
                         suggestedClasses: this.extractSuggestedClasses(
@@ -268,48 +268,62 @@ export class GeminiProvider {
                         modelUsed: model,
                         source: "gemini",
                     };
-            } catch (error) {
-                    if (typeof error?.code === "string" && error.code.startsWith("AI_")) {
-                        throw error;
-                    }
-
-                    const mappedError = mapProviderError(error);
-                    this.logProviderFailure(error, mappedError, model);
+                } catch (error) {
+                    const mappedError = typeof error?.code === "string" && error.code.startsWith("AI_")
+                        ? error
+                        : mapProviderError(error);
+                    this.logProviderFailure(error, mappedError, model, attempt, Date.now() - attemptStartedAt);
                     lastError = mappedError;
+                    finalCode = mappedError.code;
 
-                const modelQuotaAllowsFallback =
-                    mappedError.code === "AI_QUOTA_EXCEEDED" &&
-                    model === this.config.model &&
-                    isModelSpecificQuota(error, model);
-                if (
-                    (!isSafeToRetry(mappedError) && !modelQuotaAllowsFallback) ||
-                    (model === this.config.fallbackModel && !isSafeToRetry(mappedError)) ||
-                    attempt >= MAX_PROVIDER_ATTEMPTS
-                ) {
-                    throw mappedError;
+                    const modelQuotaAllowsFallback =
+                        mappedError.code === "AI_QUOTA_EXCEEDED" &&
+                        model === this.config.model &&
+                        isModelSpecificQuota(error, model);
+                    const canFallBack =
+                        isSafeToRetry(mappedError) ||
+                        mappedError.code === "AI_REQUEST_TIMEOUT" ||
+                        mappedError.code === "AI_NETWORK_ERROR" ||
+                        modelQuotaAllowsFallback;
+
+                    if (!canFallBack || model === modelCandidates.at(-1)) {
+                        throw mappedError;
+                    }
                 }
             }
-        }
 
-        throw lastError || providerError(
-            "AI_PROVIDER_ERROR", 502,
-            "The AI service could not complete this request. Please try again later.",
-        );
+            throw lastError || providerError(
+                "AI_REQUEST_TIMEOUT", 504,
+                "The AI service took too long to respond. Please try again.",
+            );
+        } catch (error) {
+            finalCode = error?.code || finalCode;
+            throw error;
+        } finally {
+            logger.info({
+                event: "gemini_generation_complete",
+                durationMs: Date.now() - startedAt,
+                attempts: attempt,
+                outcome: finalCode === "SUCCESS" ? "success" : "failure",
+                code: finalCode,
+            }, "Gemini generation completed");
+        }
     }
 
-    logProviderFailure(error, mappedError, model) {
+    logProviderFailure(error, mappedError, model, attempt, durationMs) {
         // Omit provider messages/bodies: they can contain submitted content.
-        console.error("[GeminiProvider] Request failed:", {
+        logger.warn({
+            event: "gemini_model_attempt",
             code: mappedError.code,
             statusCode: mappedError.statusCode,
             providerStatus: error?.status || error?.statusCode || null,
             providerCode: error?.code || null,
             providerName: error?.name || "UnknownError",
             model,
-            providerStack: typeof error?.stack === "string"
-                ? error.stack.split("\n").slice(1)
-                : [],
-        });
+            attempt,
+            durationMs,
+            outcome: "failure",
+        }, "Gemini model attempt failed");
     }
 
     extractSuggestedClasses(text, availableClasses) {

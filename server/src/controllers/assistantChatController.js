@@ -1,4 +1,5 @@
 import aiService from '../services/aiService.js'
+import { logger } from '../lib/logger.js'
 
 function sendServiceError(res, error, fallbackMessage) {
   const statusCode = Number.isInteger(error?.statusCode)
@@ -30,26 +31,46 @@ export async function getChatHistory(req, res) {
  * Sends a message to the AI service and returns its response.
  */
 export async function sendChatMessage(req, res) {
-  const message = req.body?.message
-  const requestId = req.body?.requestId
-
-  if (typeof message !== 'string' || !message.trim()) {
-    return res.status(400).json({ error: 'Message is required' })
-  }
-  if (
-    requestId !== undefined &&
-    (typeof requestId !== 'string' ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId))
-  ) {
-    return res.status(400).json({ error: 'A valid request ID is required', code: 'INVALID_REQUEST_ID' })
-  }
-
+  const startedAt = Date.now()
+  let statusCode = 500
+  let code = 'INTERNAL_ERROR'
+  let modelUsed
   try {
+    const message = req.body?.message
+    const requestId = req.body?.requestId
+
+    if (typeof message !== 'string' || !message.trim()) {
+      statusCode = 400
+      code = 'MESSAGE_REQUIRED'
+      return res.status(statusCode).json({ error: 'Message is required', code })
+    }
+    if (
+      requestId !== undefined &&
+      (typeof requestId !== 'string' ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId))
+    ) {
+      statusCode = 400
+      code = 'INVALID_REQUEST_ID'
+      return res.status(statusCode).json({ error: 'A valid request ID is required', code })
+    }
+
     const result = await aiService.sendMessage(req.dbUser.id, message.trim(), requestId)
-    return res.status(200).json(result)
+    statusCode = 200
+    code = 'SUCCESS'
+    modelUsed = result.modelUsed
+    return res.status(statusCode).json(result)
   } catch (error) {
-    console.error(`Send assistant chat message error (${error?.code || 'INTERNAL_ERROR'}).`)
+    statusCode = Number.isInteger(error?.statusCode) ? error.statusCode : 500
+    code = error?.code || 'INTERNAL_ERROR'
     return sendServiceError(res, error, 'Failed to process message')
+  } finally {
+    logger.info({
+      event: 'assistant_chat_request_complete',
+      durationMs: Date.now() - startedAt,
+      statusCode,
+      code,
+      ...(modelUsed ? { model: modelUsed } : {}),
+    }, 'Assistant chat request completed')
   }
 }
 

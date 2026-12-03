@@ -57,7 +57,7 @@ test("sends the configured environment model and actual student context to the G
     const previousKey = process.env.GEMINI_API_KEY;
     const previousModel = process.env.GEMINI_MODEL;
     process.env.GEMINI_API_KEY = "test-key-not-a-real-credential";
-    process.env.GEMINI_MODEL = "gemini-3.8-flash";
+    process.env.GEMINI_MODEL = "gemini-3.1-flash-lite";
 
     try {
         const captured = { options: null, request: null };
@@ -78,16 +78,16 @@ test("sends the configured environment model and actual student context to the G
         const result = await provider.generateReply(assistantInput());
 
         assert.equal(captured.options.apiKey, "test-key-not-a-real-credential");
-        assert.equal(captured.options.httpOptions.timeout, 25_000);
+        assert.equal(captured.options.httpOptions.timeout, 12_000);
         assert.equal(captured.options.httpOptions.retryOptions.attempts, 1);
-        assert.equal(captured.request.model, "gemini-3.8-flash");
+        assert.equal(captured.request.model, "gemini-3.1-flash-lite");
         assert.equal(captured.request.contents.at(-1).parts[0].text, assistantInput().userMessage);
         assert.equal(captured.request.contents[0].parts[0].text, "I am new to yoga.");
         assert.equal(captured.request.contents[1].role, "model");
         assert.match(captured.request.config.systemInstruction, /Asha Rao/);
         assert.match(captured.request.config.systemInstruction, /Gentle Hatha/);
         assert.equal(result.reply, "Try Gentle Hatha with Mira.");
-        assert.equal(result.modelUsed, "gemini-3.8-flash");
+        assert.equal(result.modelUsed, "gemini-3.1-flash-lite");
         assert.equal(result.source, "gemini");
         assert.deepEqual(result.suggestedClasses.map((item) => item.id), ["class-actual-1"]);
     } finally {
@@ -248,12 +248,10 @@ test("maps quota and network failures to explicit service errors", async (t) => 
     });
 });
 
-test("falls back to the verified model after a transient primary outage with bounded exponential backoff and jitter", async () => {
+test("falls back once after a primary HTTP 503 within the per-model timeout", async () => {
     const calls = [];
-    const delays = [];
     const options = [];
     const queue = [
-        Object.assign(new Error("temporarily unavailable"), { status: 503 }),
         Object.assign(new Error("temporarily unavailable"), { status: 503 }),
         { text: "A genuine provider response." },
     ];
@@ -271,21 +269,59 @@ test("falls back to the verified model after a transient primary outage with bou
     const provider = new GeminiProvider({
         GoogleGenAIClass: SequencedGoogleGenAI,
         config: {
-            apiKey: "test-key", model: "gemini-3.8-flash", fallbackModel: "gemini-3.1-flash-lite",
+            apiKey: "test-key", model: "gemini-3.1-flash-lite", fallbackModel: "gemini-3.8-flash",
             temperature: 0.7, topP: 0.95, topK: 40, maxOutputTokens: 1200, isConfigured: () => true,
         },
-        sleep: async (delay) => { delays.push(delay) },
-        random: () => 0,
     });
 
     const result = await provider.generateReply(assistantInput());
 
-    assert.deepEqual(calls, ["gemini-3.8-flash", "gemini-3.1-flash-lite", "gemini-3.1-flash-lite"]);
-    assert.deepEqual(delays, [200, 400]);
-    assert.ok(options.every((setting) => setting.httpOptions.timeout <= 25_000));
+    assert.deepEqual(calls, ["gemini-3.1-flash-lite", "gemini-3.8-flash"]);
+    assert.ok(options.every((setting) => setting.httpOptions.timeout <= 12_000));
     assert.ok(options.every((setting) => setting.httpOptions.retryOptions.attempts === 1));
-    assert.equal(result.modelUsed, "gemini-3.1-flash-lite");
+    assert.equal(result.modelUsed, "gemini-3.8-flash");
     assert.equal(result.reply, "A genuine provider response.");
+});
+
+test("falls back after a primary timeout instead of waiting out the total request budget", async () => {
+    const calls = [];
+    const options = [];
+    class TimeoutThenFallbackGoogleGenAI {
+        constructor(settings) {
+            options.push(settings);
+            this.models = { generateContent: async ({ model }) => {
+                calls.push(model);
+                if (model === "gemini-3.1-flash-lite") {
+                    throw Object.assign(new Error("request timed out"), { status: 504 });
+                }
+                return { text: "Response from the fallback model." };
+            } };
+        }
+    }
+    const provider = new GeminiProvider({
+        GoogleGenAIClass: TimeoutThenFallbackGoogleGenAI,
+        config: {
+            apiKey: "test-key", model: "gemini-3.1-flash-lite", fallbackModel: "gemini-3.8-flash",
+            temperature: 0.7, topP: 0.95, topK: 40, maxOutputTokens: 1200, isConfigured: () => true,
+        },
+    });
+
+    const originalWarn = console.warn;
+    const originalError = console.error;
+    console.warn = () => {};
+    console.error = () => {};
+    let result;
+    try {
+        result = await provider.generateReply(assistantInput());
+    } finally {
+        console.warn = originalWarn;
+        console.error = originalError;
+    }
+
+    assert.deepEqual(calls, ["gemini-3.1-flash-lite", "gemini-3.8-flash"]);
+    assert.ok(options.every((setting) => setting.httpOptions.timeout <= 12_000));
+    assert.equal(result.modelUsed, "gemini-3.8-flash");
+    assert.equal(result.reply, "Response from the fallback model.");
 });
 
 test("returns a sanitized unavailable error when both models return HTTP 503", async () => {
@@ -301,11 +337,9 @@ test("returns a sanitized unavailable error when both models return HTTP 503", a
     const provider = new GeminiProvider({
         GoogleGenAIClass: UnavailableGoogleGenAI,
         config: {
-            apiKey: "test-key", model: "gemini-3.8-flash", fallbackModel: "gemini-3.1-flash-lite",
+            apiKey: "test-key", model: "gemini-3.1-flash-lite", fallbackModel: "gemini-3.8-flash",
             temperature: 0.7, topP: 0.95, topK: 40, maxOutputTokens: 1200, isConfigured: () => true,
         },
-        sleep: async () => {},
-        random: () => 0,
     });
 
     const originalError = console.error;
@@ -319,7 +353,7 @@ test("returns a sanitized unavailable error when both models return HTTP 503", a
     } finally {
         console.error = originalError;
     }
-    assert.deepEqual(calls, ["gemini-3.8-flash", "gemini-3.1-flash-lite", "gemini-3.1-flash-lite"]);
+    assert.deepEqual(calls, ["gemini-3.1-flash-lite", "gemini-3.8-flash"]);
 });
 
 test("does not fall back for project-wide quota exhaustion", async () => {
@@ -335,10 +369,9 @@ test("does not fall back for project-wide quota exhaustion", async () => {
     const provider = new GeminiProvider({
         GoogleGenAIClass: QuotaGoogleGenAI,
         config: {
-            apiKey: "test-key", model: "gemini-3.8-flash", fallbackModel: "gemini-3.1-flash-lite",
+            apiKey: "test-key", model: "gemini-3.1-flash-lite", fallbackModel: "gemini-3.8-flash",
             temperature: 0.7, topP: 0.95, topK: 40, maxOutputTokens: 1200, isConfigured: () => true,
         },
-        sleep: async () => assert.fail("quota errors must not retry"),
     });
 
     await assert.rejects(provider.generateReply(assistantInput()), { code: "AI_QUOTA_EXCEEDED" });
@@ -351,12 +384,12 @@ test("uses fallback once for an explicitly model-specific primary quota", async 
         constructor() {
             this.models = { generateContent: async ({ model }) => {
                 calls.push(model);
-                if (model === "gemini-3.8-flash") {
+                if (model === "gemini-3.1-flash-lite") {
                     throw Object.assign(new Error(JSON.stringify({ error: {
                         code: 429,
                         details: [{
                             "@type": "type.googleapis.com/google.rpc.QuotaFailure",
-                            violations: [{ quotaDimensions: { model: "gemini-3.8-flash" } }],
+                            violations: [{ quotaDimensions: { model: "gemini-3.1-flash-lite" } }],
                         }],
                     } })), { status: 429 });
                 }
@@ -367,13 +400,12 @@ test("uses fallback once for an explicitly model-specific primary quota", async 
     const provider = new GeminiProvider({
         GoogleGenAIClass: ModelQuotaGoogleGenAI,
         config: {
-            apiKey: "test-key", model: "gemini-3.8-flash", fallbackModel: "gemini-3.1-flash-lite",
+            apiKey: "test-key", model: "gemini-3.1-flash-lite", fallbackModel: "gemini-3.8-flash",
             temperature: 0.7, topP: 0.95, topK: 40, maxOutputTokens: 1200, isConfigured: () => true,
         },
-        sleep: async () => {},
     });
 
     const result = await provider.generateReply(assistantInput());
-    assert.deepEqual(calls, ["gemini-3.8-flash", "gemini-3.1-flash-lite"]);
-    assert.equal(result.modelUsed, "gemini-3.1-flash-lite");
+    assert.deepEqual(calls, ["gemini-3.1-flash-lite", "gemini-3.8-flash"]);
+    assert.equal(result.modelUsed, "gemini-3.8-flash");
 });
