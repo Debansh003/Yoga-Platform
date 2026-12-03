@@ -9,6 +9,7 @@ import {
   RotateCcw,
   LoaderCircle,
 } from 'lucide-react'
+import ReactMarkdown from 'react-markdown'
 import { api } from '../lib/api'
 
 const initialMessage = {
@@ -24,14 +25,30 @@ const suggestedPrompts = [
   'Explain pranayama techniques',
 ]
 
+const markdownComponents = {
+  a: ({ children, ...props }) => (
+    <a {...props} target="_blank" rel="noreferrer noopener" className="text-[#58765b] underline underline-offset-2">
+      {children}
+    </a>
+  ),
+  h1: ({ children }) => <h1 className="mb-2 mt-4 text-lg font-bold first:mt-0">{children}</h1>,
+  h2: ({ children }) => <h2 className="mb-2 mt-4 text-base font-bold first:mt-0">{children}</h2>,
+  h3: ({ children }) => <h3 className="mb-1 mt-3 font-bold first:mt-0">{children}</h3>,
+  p: ({ children }) => <p className="mb-3 last:mb-0">{children}</p>,
+  ol: ({ children }) => <ol className="mb-3 list-decimal space-y-1 pl-5 last:mb-0">{children}</ol>,
+  ul: ({ children }) => <ul className="mb-3 list-disc space-y-1 pl-5 last:mb-0">{children}</ul>,
+}
+
 function Assistant() {
   const [messages, setMessages] = useState([initialMessage])
   const [input, setInput] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [notice, setNotice] = useState('')
+  const [noticeCode, setNoticeCode] = useState('')
   const bottomRef = useRef(null)
   const idCounter = useRef(0)
   const retryRequest = useRef(null)
+  const isSendingRef = useRef(false)
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -62,21 +79,28 @@ function Assistant() {
   async function sendMessage(text = input) {
     const trimmed = text.trim()
 
-    if (!trimmed || isLoading) return
+    if (!trimmed || isSendingRef.current) return
 
-    const userMessage = {
-      id: `user-${++idCounter.current}`,
-      sender: 'user',
-      text: trimmed,
-    }
+    isSendingRef.current = true
+    const isRetry = retryRequest.current?.message === trimmed
     const requestId =
-      retryRequest.current?.message === trimmed
+      isRetry
         ? retryRequest.current.id
         : crypto.randomUUID()
 
-    setMessages((previous) => [...previous, userMessage])
+    if (!isRetry) {
+      setMessages((previous) => [
+        ...previous,
+        {
+          id: `user-${++idCounter.current}`,
+          sender: 'user',
+          text: trimmed,
+        },
+      ])
+    }
     setInput('')
     setNotice('')
+    setNoticeCode('')
     setIsLoading(true)
 
     try {
@@ -105,7 +129,9 @@ function Assistant() {
       setNotice(
         error.message || 'Could not connect to the AI assistant. Try again later.'
       )
+      setNoticeCode(error.code || '')
     } finally {
+      isSendingRef.current = false
       setIsLoading(false)
     }
   }
@@ -124,6 +150,7 @@ function Assistant() {
 
       retryRequest.current = null
       setNotice('')
+      setNoticeCode('')
     } catch (error) {
       setNotice(error.message)
     }
@@ -216,7 +243,13 @@ function Assistant() {
                     : 'bg-[#f5f7f2] text-[#354d39] rounded-tl-sm'
                 }`}
               >
-                {message.text}
+                {message.sender === 'assistant' ? (
+                  <div className="[&_strong]:font-bold [&_em]:italic">
+                    <ReactMarkdown components={markdownComponents}>
+                      {message.text}
+                    </ReactMarkdown>
+                  </div>
+                ) : message.text}
                 {message.modelUsed && (
                   <p className="mt-2 text-[10px] text-gray-400">
                     Gemini · {message.modelUsed}
@@ -296,9 +329,10 @@ function Assistant() {
         )}
 
         {notice && (
-          <p className="px-5 pb-3 text-xs text-red-600">
-            {notice}
-          </p>
+          <div className="px-5 pb-3 text-xs text-red-600" role="alert">
+            <p>{notice}</p>
+            {noticeCode && <p className="mt-1 font-mono text-[10px]">Code: {noticeCode}</p>}
+          </div>
         )}
 
         {/* Message input */}
