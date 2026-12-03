@@ -4,8 +4,8 @@ import { aiConfig } from "../ai.config.js";
 import { buildWellnessSystemPrompt } from "../prompts/wellness-system.prompt.js";
 import { logger } from "../../../lib/logger.js";
 
-const REQUEST_TIMEOUT_MS = 25_000;
-const MODEL_ATTEMPT_TIMEOUT_MS = 12_000;
+const REQUEST_TIMEOUT_MS = 52_000;
+const MODEL_ATTEMPT_TIMEOUT_MS = 25_000;
 
 function providerError(code, statusCode, message, cause) {
     const error = new Error(message, { cause });
@@ -21,13 +21,21 @@ function mapProviderError(error) {
 
     if (
         status === 401 ||
-        status === 403 ||
         /api.?key|invalid credential/i.test(detail)
     ) {
         return providerError(
             "AI_PROVIDER_AUTH_FAILED",
             502,
             "The AI service could not authenticate this request. Please try again later.",
+            error,
+        );
+    }
+
+    if (status === 403) {
+        return providerError(
+            "AI_PROVIDER_FORBIDDEN",
+            502,
+            "The AI service project does not have access to this model. Please contact support.",
             error,
         );
     }
@@ -113,9 +121,7 @@ function mapProviderError(error) {
 }
 
 function isSafeToRetry(error) {
-    // These responses confirm the provider did not accept the generation.
-    // Do not retry timeouts or network failures because the remote generation
-    // may have completed even though its response was lost.
+    // Retry only through the other configured model, once, for transient errors.
     return error?.code === "AI_PROVIDER_UNAVAILABLE" || error?.code === "AI_RATE_LIMITED";
 }
 
@@ -193,6 +199,8 @@ export class GeminiProvider {
             userMessage,
             studentContext,
             conversationHistory,
+            requestId,
+            deadlineAt,
         } = input;
 
         const systemInstruction =
@@ -208,11 +216,18 @@ export class GeminiProvider {
         let lastError;
         let attempt = 0;
         const startedAt = Date.now();
+        const hasEndpointDeadline = Number.isFinite(deadlineAt);
+        const requestDeadlineAt = Math.min(
+            startedAt + REQUEST_TIMEOUT_MS,
+            hasEndpointDeadline ? deadlineAt : startedAt + REQUEST_TIMEOUT_MS,
+        );
+        const responseReserveMs = hasEndpointDeadline ? 1_500 : 0;
         let finalCode = "AI_PROVIDER_ERROR";
 
         try {
             for (const model of modelCandidates) {
-                const remainingMs = REQUEST_TIMEOUT_MS - (Date.now() - startedAt);
+                // Reserve time for persistence and the HTTP response after generation.
+                const remainingMs = requestDeadlineAt - Date.now() - responseReserveMs;
                 if (remainingMs <= 0) break;
                 const attemptTimeoutMs = Math.min(MODEL_ATTEMPT_TIMEOUT_MS, remainingMs);
                 const attemptStartedAt = Date.now();
@@ -253,9 +268,14 @@ export class GeminiProvider {
                     finalCode = "SUCCESS";
                     logger.info({
                         event: "gemini_model_attempt",
+                        requestId,
                         model,
                         attempt,
+                        attemptStartTime: new Date(attemptStartedAt).toISOString(),
                         durationMs: Date.now() - attemptStartedAt,
+                        providerStatus: null,
+                        errorClassification: null,
+                        fallbackAttempted: attempt > 1,
                         outcome: "success",
                     }, "Gemini model attempt completed");
 
@@ -272,7 +292,15 @@ export class GeminiProvider {
                     const mappedError = typeof error?.code === "string" && error.code.startsWith("AI_")
                         ? error
                         : mapProviderError(error);
-                    this.logProviderFailure(error, mappedError, model, attempt, Date.now() - attemptStartedAt);
+                    this.logProviderFailure(
+                        error,
+                        mappedError,
+                        model,
+                        attempt,
+                        Date.now() - attemptStartedAt,
+                        requestId,
+                        attemptStartedAt,
+                    );
                     lastError = mappedError;
                     finalCode = mappedError.code;
 
@@ -284,6 +312,7 @@ export class GeminiProvider {
                         isSafeToRetry(mappedError) ||
                         mappedError.code === "AI_REQUEST_TIMEOUT" ||
                         mappedError.code === "AI_NETWORK_ERROR" ||
+                        mappedError.code === "AI_MODEL_UNAVAILABLE" ||
                         modelQuotaAllowsFallback;
 
                     if (!canFallBack || model === modelCandidates.at(-1)) {
@@ -298,22 +327,28 @@ export class GeminiProvider {
             );
         } catch (error) {
             finalCode = error?.code || finalCode;
+            if (error && typeof error === "object") {
+                error.fallbackAttempted = attempt > 1;
+            }
             throw error;
         } finally {
             logger.info({
                 event: "gemini_generation_complete",
+                requestId,
                 durationMs: Date.now() - startedAt,
                 attempts: attempt,
+                fallbackAttempted: attempt > 1,
                 outcome: finalCode === "SUCCESS" ? "success" : "failure",
                 code: finalCode,
             }, "Gemini generation completed");
         }
     }
 
-    logProviderFailure(error, mappedError, model, attempt, durationMs) {
+    logProviderFailure(error, mappedError, model, attempt, durationMs, requestId, attemptStartedAt) {
         // Omit provider messages/bodies: they can contain submitted content.
         logger.warn({
             event: "gemini_model_attempt",
+            requestId,
             code: mappedError.code,
             statusCode: mappedError.statusCode,
             providerStatus: error?.status || error?.statusCode || null,
@@ -321,7 +356,10 @@ export class GeminiProvider {
             providerName: error?.name || "UnknownError",
             model,
             attempt,
+            attemptStartTime: new Date(attemptStartedAt).toISOString(),
             durationMs,
+            errorClassification: mappedError.code,
+            fallbackAttempted: attempt > 1,
             outcome: "failure",
         }, "Gemini model attempt failed");
     }

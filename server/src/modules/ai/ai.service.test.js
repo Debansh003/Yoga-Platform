@@ -6,7 +6,7 @@ import { geminiProvider } from "./providers/gemini.provider.js";
 
 const requestId = "8f0a8f4c-9b26-4d81-8f8c-faa934b73f4e";
 
-function mockChatDependencies(t, generateReply) {
+function mockChatDependencies(t, generateReply, saveMessageOverride) {
     const messages = new Map();
     let generatedId = 0;
 
@@ -25,7 +25,7 @@ function mockChatDependencies(t, generateReply) {
     t.mock.method(aiRepository, "getMessage", async (_conversationId, id) =>
         messages.get(id) || null,
     );
-    t.mock.method(aiRepository, "saveMessage", async (conversationId, role, content, id) => {
+    const saveMessage = async (conversationId, role, content, id) => {
         const messageId = id || `generated-${++generatedId}`;
         if (messages.has(messageId)) {
             throw Object.assign(new Error("Unique constraint"), { code: "P2002" });
@@ -39,7 +39,10 @@ function mockChatDependencies(t, generateReply) {
         };
         messages.set(messageId, message);
         return message;
-    });
+    };
+    t.mock.method(aiRepository, "saveMessage", saveMessageOverride
+        ? (...args) => saveMessageOverride(saveMessage, ...args)
+        : saveMessage);
     t.mock.method(geminiProvider, "generateReply", generateReply);
 
     return messages;
@@ -98,4 +101,58 @@ test("retains the submitted message but stores no assistant reply after provider
     assert.equal(retry.source, "gemini");
     assert.equal([...messages.values()].filter((message) => message.role === "USER").length, 1);
     assert.equal([...messages.values()].filter((message) => message.role === "ASSISTANT").length, 1);
+});
+
+test("returns a classified persistence error and does not call Gemini when user-message save fails", async (t) => {
+    let providerCalls = 0;
+    mockChatDependencies(
+        t,
+        async () => {
+            providerCalls += 1;
+            return { reply: "Should not run", source: "gemini" };
+        },
+        async () => {
+            throw Object.assign(new Error("database host details"), { code: "P1001" });
+        },
+    );
+
+    await assert.rejects(
+        aiService.sendMessage("student-1", "Suggest a pose", requestId),
+        {
+            code: "AI_PERSISTENCE_FAILED",
+            statusCode: 503,
+            message: "The conversation could not be loaded or saved. Please try again.",
+        },
+    );
+    assert.equal(providerCalls, 0);
+});
+
+test("does not return an unpersisted Gemini reply when assistant-message save fails", async (t) => {
+    let providerCalls = 0;
+    const messages = mockChatDependencies(
+        t,
+        async () => {
+            providerCalls += 1;
+            return {
+                reply: "A genuine provider result that cannot be saved.",
+                suggestedClasses: [],
+                modelUsed: "gemini-3.1-flash-lite",
+                source: "gemini",
+            };
+        },
+        async (saveDefaultMessage, conversationId, role, content, id) => {
+            if (role === "ASSISTANT") {
+                throw Object.assign(new Error("database host details"), { code: "P1001" });
+            }
+            return saveDefaultMessage(conversationId, role, content, id);
+        },
+    );
+
+    await assert.rejects(
+        aiService.sendMessage("student-1", "Suggest a pose", requestId),
+        { code: "AI_PERSISTENCE_FAILED", statusCode: 503 },
+    );
+    assert.equal(providerCalls, 1);
+    assert.equal([...messages.values()].filter((message) => message.role === "USER").length, 1);
+    assert.equal([...messages.values()].filter((message) => message.role === "ASSISTANT").length, 0);
 });

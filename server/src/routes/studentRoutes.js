@@ -48,6 +48,11 @@ import { getRecommendations } from '../controllers/recommendationsController.js'
 
 const router = Router()
 
+router.use('/assistant/chat', (req, _res, next) => {
+  req.aiRequestStartedAt = Date.now()
+  next()
+})
+
 // Role-neutral identity endpoints must be registered without the STUDENT guard.
 router.get('/me', authenticateSupabaseUser, getMe)
 router.get('/me/dashboard', authenticateSupabaseUser, getMe)

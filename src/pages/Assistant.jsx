@@ -126,10 +126,11 @@ function Assistant() {
       retryRequest.current = null
     } catch (error) {
       retryRequest.current = { id: requestId, message: trimmed }
-      setNotice(
-        error.message || 'Could not connect to the AI assistant. Try again later.'
-      )
-      setNoticeCode(error.code || '')
+      const isNetworkError = error instanceof TypeError && !error.status
+      setNotice(isNetworkError
+        ? 'Could not reach the AI service. Check your connection and try again.'
+        : error.message || 'Could not connect to the AI assistant. Try again later.')
+      setNoticeCode(error.code || (isNetworkError ? 'AI_NETWORK_ERROR' : ''))
     } finally {
       isSendingRef.current = false
       setIsLoading(false)

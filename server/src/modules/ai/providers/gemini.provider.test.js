@@ -78,7 +78,7 @@ test("sends the configured environment model and actual student context to the G
         const result = await provider.generateReply(assistantInput());
 
         assert.equal(captured.options.apiKey, "test-key-not-a-real-credential");
-        assert.equal(captured.options.httpOptions.timeout, 12_000);
+        assert.equal(captured.options.httpOptions.timeout, 25_000);
         assert.equal(captured.options.httpOptions.retryOptions.attempts, 1);
         assert.equal(captured.request.model, "gemini-3.1-flash-lite");
         assert.equal(captured.request.contents.at(-1).parts[0].text, assistantInput().userMessage);
@@ -200,6 +200,24 @@ test("maps quota and network failures to explicit service errors", async (t) => 
         });
     });
 
+    await t.test("permission denied", async () => {
+        const forbiddenError = Object.assign(new Error("permission denied"), { status: 403 });
+        const { GoogleGenAIClass } = createMockSdk(forbiddenError);
+        const provider = new GeminiProvider({
+            GoogleGenAIClass,
+            config: {
+                apiKey: "test-key", model: "gemini-3.1-flash-lite", fallbackModel: "gemini-3.8-flash",
+                temperature: 0.7, topP: 0.95, topK: 40, maxOutputTokens: 1200, isConfigured: () => true,
+            },
+        });
+
+        await assert.rejects(provider.generateReply(assistantInput()), {
+            code: "AI_PROVIDER_FORBIDDEN",
+            statusCode: 502,
+            message: "The AI service project does not have access to this model. Please contact support.",
+        });
+    });
+
     await t.test("network", async () => {
         const networkError = new Error("fetch failed");
         const { GoogleGenAIClass } = createMockSdk(networkError);
@@ -277,7 +295,7 @@ test("falls back once after a primary HTTP 503 within the per-model timeout", as
     const result = await provider.generateReply(assistantInput());
 
     assert.deepEqual(calls, ["gemini-3.1-flash-lite", "gemini-3.8-flash"]);
-    assert.ok(options.every((setting) => setting.httpOptions.timeout <= 12_000));
+    assert.ok(options.every((setting) => setting.httpOptions.timeout <= 25_000));
     assert.ok(options.every((setting) => setting.httpOptions.retryOptions.attempts === 1));
     assert.equal(result.modelUsed, "gemini-3.8-flash");
     assert.equal(result.reply, "A genuine provider response.");
@@ -319,9 +337,87 @@ test("falls back after a primary timeout instead of waiting out the total reques
     }
 
     assert.deepEqual(calls, ["gemini-3.1-flash-lite", "gemini-3.8-flash"]);
-    assert.ok(options.every((setting) => setting.httpOptions.timeout <= 12_000));
+    assert.ok(options.every((setting) => setting.httpOptions.timeout <= 25_000));
     assert.equal(result.modelUsed, "gemini-3.8-flash");
     assert.equal(result.reply, "Response from the fallback model.");
+});
+
+test("returns timeout when both models time out and makes no more than two attempts", async () => {
+    const calls = [];
+    class AlwaysTimeoutGoogleGenAI {
+        constructor() {
+            this.models = { generateContent: async ({ model }) => {
+                calls.push(model);
+                throw Object.assign(new Error("request timed out"), { status: 504 });
+            } };
+        }
+    }
+    const provider = new GeminiProvider({
+        GoogleGenAIClass: AlwaysTimeoutGoogleGenAI,
+        config: {
+            apiKey: "test-key", model: "gemini-3.1-flash-lite", fallbackModel: "gemini-3.8-flash",
+            temperature: 0.7, topP: 0.95, topK: 40, maxOutputTokens: 1200, isConfigured: () => true,
+        },
+    });
+
+    await assert.rejects(provider.generateReply(assistantInput()), {
+        code: "AI_REQUEST_TIMEOUT",
+        statusCode: 504,
+    });
+    assert.deepEqual(calls, ["gemini-3.1-flash-lite", "gemini-3.8-flash"]);
+});
+
+test("propagates the fallback model error when primary timeout is followed by fallback unavailability", async () => {
+    const calls = [];
+    class TimeoutThenUnavailableGoogleGenAI {
+        constructor() {
+            this.models = { generateContent: async ({ model }) => {
+                calls.push(model);
+                if (model === "gemini-3.1-flash-lite") {
+                    throw Object.assign(new Error("request timed out"), { status: 504 });
+                }
+                throw Object.assign(new Error("service unavailable"), { status: 503 });
+            } };
+        }
+    }
+    const provider = new GeminiProvider({
+        GoogleGenAIClass: TimeoutThenUnavailableGoogleGenAI,
+        config: {
+            apiKey: "test-key", model: "gemini-3.1-flash-lite", fallbackModel: "gemini-3.8-flash",
+            temperature: 0.7, topP: 0.95, topK: 40, maxOutputTokens: 1200, isConfigured: () => true,
+        },
+    });
+
+    await assert.rejects(provider.generateReply(assistantInput()), {
+        code: "AI_PROVIDER_UNAVAILABLE",
+        statusCode: 503,
+    });
+    assert.deepEqual(calls, ["gemini-3.1-flash-lite", "gemini-3.8-flash"]);
+});
+
+test("does not start a model attempt after the total deadline has expired", async () => {
+    let calls = 0;
+    class UnusedGoogleGenAI {
+        constructor() {
+            this.models = { generateContent: async () => {
+                calls += 1;
+                return { text: "Should not run." };
+            } };
+        }
+    }
+    const provider = new GeminiProvider({
+        GoogleGenAIClass: UnusedGoogleGenAI,
+        config: {
+            apiKey: "test-key", model: "gemini-3.1-flash-lite", fallbackModel: "gemini-3.8-flash",
+            temperature: 0.7, topP: 0.95, topK: 40, maxOutputTokens: 1200, isConfigured: () => true,
+        },
+    });
+
+    await assert.rejects(provider.generateReply({
+        ...assistantInput(),
+        deadlineAt: Date.now() - 1,
+    }), { code: "AI_REQUEST_TIMEOUT", statusCode: 504 });
+    assert.equal(calls, 0);
 });
 
 test("returns a sanitized unavailable error when both models return HTTP 503", async () => {
